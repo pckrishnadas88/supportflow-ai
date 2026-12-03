@@ -12,9 +12,9 @@ The goal is to build a complete, tested and production-oriented application — 
 
 ## Project progress
 
-**Overall project completion: 6%**
+**Overall project completion: 7%**
 
-**Current milestone: Milestone 1 – Project Foundation (85%)**
+**Current milestone: Milestone 1 – Project Foundation (100%)**
 
 Progress percentages are estimates based on completed and verified project work. They will be updated as milestones and features are implemented and tested.
 
@@ -207,9 +207,9 @@ Objective: Establish a clean, testable and reproducible backend foundation.
 - [x] Synchronize the environment using `uv sync --locked --extra dev`.
 - [x] Verify tests and dependency consistency.
 - [x] Define the local environment configuration template.
-- [ ] Verify root-level `.gitignore` and Git exclusions.
-- [ ] Verify a clean environment can reproduce the installation.
-- [ ] Complete and verify the initial repository setup.
+- [x] Verify root-level `.gitignore` and Git exclusions.
+- [x] Verify a clean environment can reproduce the installation.
+- [x] Complete and verify the initial repository setup.
 
 **Completion criteria:** A new developer should be able to set up the backend from documented instructions, start the API and run all foundation tests successfully.
 
