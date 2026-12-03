@@ -20,7 +20,7 @@ Progress percentages are estimates based on completed and verified project work.
 
 | Milestone | Description | Progress |
 |---|---|---:|
-| 1 | Project foundation | 85% |
+| 1 | Project foundation | 100% |
 | 2 | Document processing and ingestion | 0% |
 | 3 | RAG engine | 0% |
 | 4 | Business backend and database | 0% |
@@ -189,7 +189,7 @@ The local architecture should also make it possible to discuss equivalent enterp
 
 ## Milestone 1 – Project foundation
 
-**Progress: 85%**
+**Progress: 100%**
 
 Objective: Establish a clean, testable and reproducible backend foundation.
 
