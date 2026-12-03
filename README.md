@@ -1,6 +1,8 @@
 # SupportFlow AI
 
-**A local-first, enterprise-style conversational AI and customer-support platform.**
+**A local-first, provider-agnostic conversational AI and customer-support platform designed for enterprise workflows.**
+
+Developed and tested locally with Ollama, with an extensible architecture designed to support cloud AI providers such as Azure OpenAI and AWS Bedrock through provider adapters.
 
 SupportFlow AI demonstrates how Generative AI can be integrated into a traditional backend application to support real business workflows, retrieve company knowledge, access customer-specific information securely, and escalate conversations to human support agents.
 
