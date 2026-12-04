@@ -1,333 +1,326 @@
+
 # SupportFlow AI
 
-**A local-first, provider-agnostic AI customer-support platform built around real business workflows.**
+**An AI-powered, provider-independent customer-support platform built around real business workflows.**
 
-SupportFlow AI combines document-based knowledge retrieval, locally hosted language models and traditional backend services to help customers get accurate support answers and access their own booking and payment information.
+SupportFlow AI combines document-based knowledge retrieval, configurable language model providers and traditional backend services to help customers get accurate support answers and access business information.
 
-The platform is being developed incrementally, starting with a working document question-answering application and evolving into a complete business-aware customer-support system.
+The platform is being developed incrementally: starting with document-based question answering, then expanding into business-aware support workflows involving customer bookings, payments and conversations.
 
-The core application is designed to run locally without requiring paid AI APIs or cloud infrastructure.
+## Project Goals
 
----
+- Provide accurate support answers grounded in business documents.
+- Retrieve relevant information using semantic search.
+- Keep AI provider integrations independent of business logic.
+- Combine document-based knowledge with structured business data.
+- Build secure backend workflows for customer-specific operations.
+- Support future integrations with external AI providers and business systems.
 
-## Project Progress
+## Current Features
 
-**Overall progress: 35%**
+### Backend
 
-| Phase | Description | Progress |
-|---|---|---:|
-| Phase 1 | Foundation and project setup | 100% |
-| Phase 2 | Document processing and ingestion | 100% |
-| Phase 3 | Local RAG engine | 80% |
-| Phase 4 | FastAPI backend and React UI | API 100%, UI 0% |
-| Phase 5 | Booking and business backend | 0% |
-| Phase 6 | Conversations and tool execution | 0% |
-| Phase 7 | Advanced retrieval and provider integrations | 0% |
-| Phase 8 | Production engineering | 0% |
-| Phase 9 | Evaluation and final delivery | 0% |
+- FastAPI application with versioned API routes.
+- Configuration management using Pydantic Settings.
+- Asynchronous AI provider interfaces.
+- Ollama-based embedding and generation implementations.
+- Markdown document ingestion.
+- PDF document ingestion with page-level provenance.
+- Document normalization and validation.
+- Heading-aware document processing.
+- Paragraph-based chunking with overlap.
+- Deterministic document and chunk identifiers.
+- Document quality analysis.
+- Persistent ChromaDB vector storage.
+- Semantic document retrieval.
+- Context assembly for answer generation.
+- RAG-based question answering.
+- Retrieved source references in API responses.
+- Pytest-based automated test suite.
 
-Progress percentages represent the current implementation status, not estimated time spent.
+### Frontend
 
----
+- React application built with Vite.
+- Support assistant dashboard.
+- Document upload interface.
+- PDF and Markdown upload support.
+- Document ingestion and indexing status.
+- Chat interface connected to the FastAPI backend.
+- Example support questions.
+- AI-generated answers with retrieved source references.
+- Source filenames, headings and page references displayed in the conversation.
 
-## Current Implementation
-
-### 1. Document Processing
-
-- Markdown and PDF document support.
-- Document validation and file-size limits.
-- Content extraction with heading and page information.
-- Document quality assessment.
-- Text normalization.
-- Paragraph-based chunking with configurable overlap.
-- Deterministic document fingerprints and chunk identifiers.
-- Metadata preservation for source references.
-
-### 2. Embedding Generation
+### AI and Retrieval
 
 - Provider-independent embedding interface.
-- Ollama embedding provider.
-- Support for `nomic-embed-text`.
-- Batch document embedding.
-- Query embedding.
-- Embedding dimension and input validation.
-
-### 3. Vector Storage and Retrieval
-
-- Persistent local ChromaDB storage.
-- Cosine similarity-based semantic retrieval.
-- Document chunk metadata storage.
-- Source-aware retrieval.
-- Configurable retrieval limits.
-
-### 4. RAG Answer Generation
-
 - Provider-independent generation interface.
-- Local Ollama chat model using `qwen3:4b-instruct`.
-- Retrieval and context assembly.
-- Grounded answer generation.
-- Source references in generated responses.
-- Fallback response when available information is insufficient.
-
-### 5. FastAPI Backend
-
-Implemented HTTP endpoints:
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | `/health` | Application health check |
-| POST | `/api/v1/documents` | Upload and index Markdown/PDF documents |
-| POST | `/api/v1/chat` | Ask questions using the RAG pipeline |
-
-Additional implementation:
-
-- Pydantic request and response schemas.
-- Shared application service dependencies.
-- Reusable AI providers and vector storage.
-- Temporary upload file handling.
-- Original filename preservation.
-- API input validation and error responses.
-- Swagger/OpenAPI documentation.
-
-### 6. Automated Testing
-
-The backend currently has **107 passing tests**.
-
-Coverage includes:
-
-- Document validation and extraction.
-- Text normalization and chunking.
-- Document identifiers.
-- Embedding providers.
-- ChromaDB vector storage.
-- Document indexing and retrieval.
-- Context assembly and answer generation.
-- RAG pipeline integration.
-- Document upload API.
-- Chat API.
-- Request validation and fallback behavior.
-
-API tests use mocked services where appropriate, avoiding unnecessary Ollama and ChromaDB calls.
-
----
-
-## Architecture
-
-The application follows a modular, provider-independent architecture.
-
-```text
-                    React Frontend
-                          |
-                          v
-                    FastAPI Backend
-                          |
-             +------------+------------+
-             |                         |
-             v                         v
-       Document API                Chat API
-             |                         |
-             v                         v
-     Document Ingestion           RAG Pipeline
-             |                         |
-     +-------+-------+          +------+------+
-     |       |       |          |             |
-  Extract  Normalize Chunk    Retrieval    Generation
-     |       |       |          |             |
-     +-------+-------+          v             v
-             |                ChromaDB      Ollama
-             v
-       Document Indexing
-             |
-       Embedding Provider
-             |
-           Ollama
-```
-
-The architecture separates application logic from infrastructure providers so that additional embedding, generation and vector-storage implementations can be introduced without rewriting the core business logic.
-
----
+- Ollama integration for local development.
+- ChromaDB vector search using cosine similarity.
+- Document-based retrieval-augmented generation.
+- Answers grounded in retrieved document context.
+- Fallback response when sufficient information is unavailable.
 
 ## Technology Stack
 
-| Area | Technology |
+| Component | Technology |
 |---|---|
 | Backend | Python, FastAPI |
-| Data validation | Pydantic |
-| Configuration | Pydantic Settings |
-| Package management | uv |
-| Document processing | pypdf, custom Markdown processing |
+| Frontend | React, Vite |
+| Database | PostgreSQL |
+| Vector Store | ChromaDB |
 | Embeddings | Ollama, nomic-embed-text |
-| Language model | Ollama, qwen3:4b-instruct |
-| Vector database | ChromaDB |
-| Frontend | React, planned |
-| Testing | pytest, pytest-asyncio |
-| Database | PostgreSQL, planned |
-| Containerization | Docker, planned |
+| Language Model | Ollama, qwen3:4b-instruct |
+| Validation | Pydantic |
+| Testing | Pytest |
+| Dependency Management | uv |
+| Containerization | Docker Compose |
 
----
+PostgreSQL infrastructure is configured for the upcoming business-data implementation. Customer, booking and payment workflows are not yet implemented.
 
-## Local Development
+## Architecture
+
+```text
+                 React Frontend
+                       |
+                       |
+                 FastAPI Backend
+                       |
+             +---------+---------+
+             |                   |
+        Document API          Chat API
+             |                   |
+       Ingestion Service     RAG Pipeline
+             |                   |
+       Document Loaders      Embeddings
+             |                   |
+       Normalization         ChromaDB
+             |                   |
+       Chunking              Retrieval
+             |                   |
+       Indexing              Context Assembly
+                                 |
+                           LLM Generation
+                                 |
+                           Support Answer
+                                 |
+                         Retrieved Sources
+```
+
+The AI provider interfaces are designed to separate model integrations from application logic. Ollama is currently used for development, while additional providers can be integrated later.
+
+## API Endpoints
+
+### Health Check
+
+```http
+GET /health
+```
+
+### Upload a Document
+
+```http
+POST /api/v1/documents
+Content-Type: multipart/form-data
+```
+
+Supported formats:
+
+- PDF
+- Markdown (`.md`)
+- Markdown (`.markdown`)
+
+Maximum upload size: 20 MB.
+
+### Ask a Question
+
+```http
+POST /api/v1/chat
+Content-Type: application/json
+```
+
+Example request:
+
+```json
+{
+  "question": "How many days do customers have to request a refund?"
+}
+```
+
+Example response:
+
+```json
+{
+  "answer": "Customers have 14 days to request a refund after their booking date.",
+  "sources": [
+    {
+      "source_name": "refund-policy.md",
+      "chunk_index": 0,
+      "page_number": null,
+      "heading": "Refund Policy"
+    }
+  ]
+}
+```
+
+The API retains chunk-level metadata for traceability and debugging. The customer-facing interface displays meaningful source references rather than internal chunk identifiers.
+
+## Project Setup
 
 ### Prerequisites
 
 - Python 3.12+
 - uv
+- Node.js and npm
 - Ollama
-- Git
+- Docker and Docker Compose
 
-### Clone the repository
-
-```bash
-git clone https://github.com/pckrishnadas88/supportflow-ai.git
-
-cd supportflow-ai/backend
-```
-
-### Install dependencies
+### Backend Setup
 
 ```bash
-uv sync --all-groups
+cd backend
+
+uv sync
 ```
 
-### Download local models
+Configure the required environment variables using the project's environment configuration.
 
-```bash
-ollama pull nomic-embed-text:latest
-ollama pull qwen3:4b-instruct
-```
-
-Make sure Ollama is running before using the AI endpoints.
-
-### Start the backend
+Start the backend:
 
 ```bash
 uv run uvicorn app.main:app --reload
 ```
 
-### Access the API
-
-- Health check: `http://localhost:8000/health`
-- Swagger documentation: `http://localhost:8000/docs`
-
-### Run tests
-
-```bash
-uv run pytest -v
-```
-
----
-
-## Local Data Storage
-
-ChromaDB uses persistent local storage.
+Backend API:
 
 ```text
-backend/
-└── data/
-    ├── chroma/
-    └── uploads/
+http://localhost:8000
 ```
 
-- `data/chroma/` stores vector database data.
-- `data/uploads/` is used for temporary uploaded documents.
+Interactive API documentation:
 
-These are runtime-generated files and should not be committed to Git.
+```text
+http://localhost:8000/docs
+```
 
-Original uploaded documents are not currently maintained as a permanent document library.
+### Frontend Setup
 
----
+```bash
+cd frontend
 
-## Development Roadmap
+npm install
+npm run dev
+```
 
-### Phase 4 — Minimal React Interface
+Frontend development server:
 
-- React and Vite application.
-- Document upload interface.
-- Customer chat interface.
-- Display grounded answers.
-- Expandable source citations.
-- Loading and error states.
+```text
+http://localhost:5173
+```
 
-**Goal:** A working browser-based document question-answering application.
+### Running Tests
 
-### Phase 5 — Business Backend
+From the backend directory:
 
-- PostgreSQL integration.
-- Booking management.
-- Customer records.
-- Payment information.
+```bash
+uv run pytest
+```
+
+## Current Development Status
+
+| Milestone | Status |
+|---|---|
+| Project foundation | Complete |
+| Document processing and ingestion | Complete |
+| Embedding and vector storage | Complete |
+| Core RAG pipeline | Implemented |
+| FastAPI document and chat APIs | Complete |
+| React support assistant dashboard | In progress |
+| Business data models and services | Planned |
+| Customer booking and payment workflows | Planned |
+| Conversation persistence | Planned |
+| AI tool calling | Planned |
+| Advanced retrieval and evaluation | Planned |
+| Production hardening | Planned |
+
+**Overall project progress: approximately 41%.**
+
+Progress represents the current implementation roadmap, not production readiness.
+
+## Roadmap
+
+### Phase 1 – Foundation
+- Backend project structure.
+- Configuration and dependency management.
+- Initial API and development infrastructure.
+
+### Phase 2 – Document Processing
+- PDF and Markdown loaders.
+- Content normalization.
+- Chunking and metadata.
+- Document ingestion and indexing.
+
+### Phase 3 – RAG Engine
+- Embedding provider abstraction.
+- Vector storage.
+- Semantic retrieval.
+- Context assembly.
+- Grounded answer generation.
+
+### Phase 4 – Application Interface
+- React dashboard.
+- Document upload.
+- AI-powered support chat.
+- Retrieved source references.
+
+### Phase 5 – Business Backend
+- Customer data models.
+- Booking data models.
+- Payment data models.
 - Business service layer.
-- Customer-specific data access.
+- Synthetic business dataset.
 
-**Goal:** Allow the assistant to answer questions about actual customer bookings and payments.
+### Phase 6 – Conversations and AI Tools
+- Conversation persistence.
+- Multi-turn conversation support.
+- Customer-specific context.
+- Controlled backend tool calling.
+- Booking and payment information retrieval.
 
-### Phase 6 — Conversations and Tool Execution
+### Phase 7 – Advanced AI Capabilities
+- Retrieval improvements.
+- Better context management.
+- Provider integrations.
+- AI response evaluation.
 
-- Conversation history.
-- Multi-turn conversations.
-- Context-aware follow-up questions.
-- Tool/function calling.
-- Booking lookup.
-- Booking cancellation workflows.
-- Payment status lookup.
-- Human handoff.
-
-**Goal:** Move beyond document question-answering into business-aware customer support.
-
-### Phase 7 — Advanced AI Capabilities
-
-- Retrieval quality improvements.
-- Relevance thresholds.
-- Improved no-answer handling.
-- Advanced RAG strategies.
-- LangChain integration.
-- LangGraph for stateful workflows and orchestration.
-- Additional embedding and generation provider adapters.
-- Optional Azure OpenAI and AWS Bedrock integrations.
-
-**Goal:** Build a flexible AI orchestration layer while preserving local-first operation.
-
-### Phase 8 — Production Engineering
-
+### Phase 8 – Production Engineering
 - Authentication and authorization.
 - Customer data isolation.
-- Background processing.
-- Improved error handling and retries.
-- Logging and observability.
-- Performance optimization.
-- Docker-based deployment.
-- Security improvements.
+- API reliability and error handling.
+- Observability and performance improvements.
 
-**Goal:** Make the platform reliable for realistic business workloads.
-
-### Phase 9 — Evaluation and Final Delivery
-
-- RAG evaluation.
-- Answer quality measurement.
-- Retrieval evaluation.
-- Automated regression tests.
-- End-to-end workflow testing.
-- Technical documentation.
+### Phase 9 – Evaluation and Delivery
+- End-to-end testing.
+- Documentation.
+- Demonstration workflows.
 - Product demonstration.
-
-**Goal:** Deliver a complete, demonstrable customer-support platform.
-
----
 
 ## Design Principles
 
-- **Local-first:** Core functionality should work without paid external AI services.
-- **Provider-independent:** AI providers should be replaceable through defined interfaces.
-- **Modular architecture:** Document processing, retrieval, generation and business logic remain separate.
-- **Grounded responses:** Answers should be based on retrieved information rather than unsupported assumptions.
-- **Source transparency:** Responses should expose the documents and sections used to generate answers.
-- **Business-aware:** The long-term assistant should combine knowledge retrieval with controlled access to business operations.
-- **Incremental development:** Each milestone should deliver working functionality without compromising existing features.
+- **Provider independence:** AI integrations should not dictate application architecture.
+- **Backend-controlled business logic:** AI models must not directly access unrestricted business databases.
+- **Grounded responses:** Document-based answers should use retrieved knowledge.
+- **Security:** Customer-specific business information must be protected through backend authorization.
+- **Incremental development:** Each milestone should produce working, testable functionality.
+- **Maintainability:** Prefer clear interfaces and reusable business services over unnecessary abstraction.
 
----
+## Current Limitations
 
-## Repository
+- The current chat API processes individual questions without persistent conversation history.
+- Business-aware booking and payment workflows are not implemented yet.
+- Authentication and customer-specific authorization are not implemented yet.
+- Retrieval relevance thresholds and advanced evaluation are still planned.
+- Ollama is the current development model provider; additional provider integrations are future work.
 
-GitHub: https://github.com/pckrishnadas88/supportflow-ai
+## License
 
-**Current milestone:** Document ingestion, local embedding generation, persistent vector storage, semantic retrieval, grounded answer generation and FastAPI upload/chat endpoints are implemented and tested. The next milestone is the React-based user interface.
+To be decided.
