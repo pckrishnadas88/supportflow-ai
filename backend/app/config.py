@@ -1,8 +1,7 @@
-
 """
 Application configuration.
 
-Centralizes environment-specific settings so that application
+Centralizes environment-specific settings so application
 code does not need to hardcode configuration values.
 """
 
@@ -16,12 +15,16 @@ class Settings(BaseSettings):
     environment: str = "development"
     debug: bool = True
 
-    # Local AI configuration
+    # Ollama configuration
     ollama_base_url: str = "http://localhost:11434"
-    ollama_model: str = "qwen2.5:3b"
+    ollama_embedding_model: str = "nomic-embed-text:latest"
+    ollama_chat_model: str = "qwen3:4b-instruct"
+    ollama_timeout_seconds: float = 120.0
 
-    # Load environment variables from .env when available.
-    # Environment variables take precedence over .env values.
+    # Vector database configuration
+    chroma_persist_directory: str = "data/chroma"
+    chroma_collection_name: str = "supportflow_documents"
+
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
@@ -29,5 +32,4 @@ class Settings(BaseSettings):
     )
 
 
-# Shared application settings instance.
 settings = Settings()

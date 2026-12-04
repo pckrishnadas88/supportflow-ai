@@ -16,6 +16,7 @@ dependencies = [
     "pypdf>=7.2.0",
     "httpx>=0.29.0",
     "chromadb>=1.5.9",
+    "python-multipart>=0.0.34",
 ]
 
 [project.optional-dependencies]

@@ -47,19 +47,13 @@ class DocumentIngestionService:
     def ingest(
         self,
         file_path: str | Path,
+        source_name: str | None = None,
     ) -> DocumentIngestionResult:
         """
         Process a Markdown or PDF document.
 
-        Processing order:
-
-        1. Validate the source file.
-        2. Extract document content.
-        3. Assess extraction quality.
-        4. Normalize extracted content.
-        5. Generate document chunks.
-        6. Generate deterministic identifiers.
-        7. Return the complete ingestion result.
+        source_name optionally preserves the original uploaded
+        filename when file_path points to a temporary file.
         """
 
         # Step 1: Validate the document before extraction.
@@ -81,14 +75,25 @@ class DocumentIngestionService:
             )
 
         else:
-            # Normally rejected by the validator first.
             raise ValueError(
                 f"Unsupported document format: {extension}"
             )
 
-        # Step 3: Assess the extracted content.
-        # Do this before normalization so extraction problems
-        # are not hidden by subsequent cleanup.
+        # Step 3: Preserve the original uploaded filename.
+        # Strip directory components to prevent path traversal.
+        if source_name:
+            safe_source_name = Path(
+                source_name.replace("\\", "/")
+            ).name
+
+            if not safe_source_name:
+                raise ValueError("Invalid document filename.")
+
+            extracted_document = extracted_document.model_copy(
+                update={"source_name": safe_source_name}
+            )
+
+        # Step 4: Assess the extracted content.
         quality_report = self.quality_analyzer.analyze(
             extracted_document
         )
@@ -96,26 +101,26 @@ class DocumentIngestionService:
         if not quality_report.is_usable:
             raise ValueError(
                 f"Document has no usable content: "
-                f"{validated_path.name}"
+                f"{extracted_document.source_name}"
             )
 
-        # Step 4: Normalize the extracted document.
+        # Step 5: Normalize the extracted document.
         normalized_document = self.normalizer.normalize_document(
             extracted_document
         )
 
-        # Step 5: Split the normalized document into chunks.
+        # Step 6: Split the normalized document into chunks.
         chunks = self.chunker.chunk_document(
             normalized_document
         )
 
-        # Step 6: Generate the fingerprint from the same
+        # Step 7: Generate the fingerprint from the same
         # normalized content used by the chunker.
         document_fingerprint = generate_document_fingerprint(
             normalized_document
         )
 
-        # Step 7: Return the complete ingestion result.
+        # Step 8: Return the complete ingestion result.
         return DocumentIngestionResult(
             source_name=normalized_document.source_name,
             source_format=normalized_document.source_format,

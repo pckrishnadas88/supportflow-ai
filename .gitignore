@@ -33,3 +33,9 @@ Thumbs.db
 
 # Logs
 *.log
+
+# ChromaDB persistent vector storage
+backend/data/chroma/
+
+# Uploaded documents
+backend/data/uploads/
