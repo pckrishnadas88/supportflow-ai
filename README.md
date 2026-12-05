@@ -1,4 +1,3 @@
-
 # SupportFlow AI
 
 **An AI-powered, provider-independent customer-support platform built around real business workflows.**
@@ -32,6 +31,8 @@ The platform is being developed incrementally: starting with document-based ques
 - Deterministic document and chunk identifiers.
 - Document quality analysis.
 - Persistent ChromaDB vector storage.
+- PostgreSQL document metadata persistence.
+- Document listing, deletion and re-indexing APIs.
 - Semantic document retrieval.
 - Context assembly for answer generation.
 - RAG-based question answering.
@@ -41,20 +42,20 @@ The platform is being developed incrementally: starting with document-based ques
 ### Frontend
 
 - React application built with Vite.
-- Support assistant dashboard.
-- Document upload interface.
-- PDF and Markdown upload support.
-- Document ingestion and indexing status.
-- Chat interface connected to the FastAPI backend.
-- Example support questions.
+- Support Assistant page with chat interface.
+- Dedicated Knowledge Base page.
+- PDF and Markdown document uploads.
+- Persistent document listing.
+- Document indexing status and metadata.
+- Document re-indexing and deletion actions.
 - AI-generated answers with retrieved source references.
-- Source filenames, headings and page references displayed in the conversation.
+- Source filenames, headings and page references displayed in conversations.
 
 ### AI and Retrieval
 
 - Provider-independent embedding interface.
 - Provider-independent generation interface.
-- Ollama integration for local development.
+- Ollama integration for development.
 - ChromaDB vector search using cosine similarity.
 - Document-based retrieval-augmented generation.
 - Answers grounded in retrieved document context.
@@ -82,28 +83,27 @@ PostgreSQL infrastructure is configured for the upcoming business-data implement
 ```text
                  React Frontend
                        |
-                       |
                  FastAPI Backend
                        |
              +---------+---------+
              |                   |
-        Document API          Chat API
+        Knowledge Base        Chat API
              |                   |
-       Ingestion Service     RAG Pipeline
+       Document API          RAG Pipeline
              |                   |
-       Document Loaders      Embeddings
+       Ingestion Service     Embeddings
              |                   |
-       Normalization         ChromaDB
+       Document Loaders      ChromaDB
              |                   |
-       Chunking              Retrieval
+       Normalization         Retrieval
              |                   |
-       Indexing              Context Assembly
-                                 |
-                           LLM Generation
-                                 |
-                           Support Answer
-                                 |
-                         Retrieved Sources
+       Chunking              Context Assembly
+             |                   |
+       PostgreSQL            LLM Generation
+       (metadata)                 |
+             |               Support Answer
+       Document Storage           |
+       (original files)     Retrieved Sources
 ```
 
 The AI provider interfaces are designed to separate model integrations from application logic. Ollama is currently used for development, while additional providers can be integrated later.
@@ -130,6 +130,30 @@ Supported formats:
 - Markdown (`.markdown`)
 
 Maximum upload size: 20 MB.
+
+### List Documents
+
+```http
+GET /api/v1/documents
+```
+
+Returns the documents stored in the current demo workspace, including indexing status and metadata.
+
+### Delete a Document
+
+```http
+DELETE /api/v1/documents/{document_id}
+```
+
+Removes the document from vector storage, permanent file storage and PostgreSQL metadata.
+
+### Re-index a Document
+
+```http
+POST /api/v1/documents/{document_id}/reindex
+```
+
+Re-processes the original stored document and updates its vector index.
 
 ### Ask a Question
 
@@ -174,7 +198,77 @@ The API retains chunk-level metadata for traceability and debugging. The custome
 - Ollama
 - Docker and Docker Compose
 
-### Backend Setup
+### 1. Install Ollama
+
+Ollama is used as the current development provider for text embeddings and language model generation.
+
+**macOS**
+
+Download and install Ollama:
+
+https://ollama.com/download
+
+Alternatively, if you use Homebrew:
+
+```bash
+brew install ollama
+```
+
+**Linux**
+
+```bash
+curl -fsSL https://ollama.com/install.sh | sh
+```
+
+**Windows**
+
+Download the installer:
+
+https://ollama.com/download
+
+### 2. Download the Required Models
+
+Pull the embedding model:
+
+```bash
+ollama pull nomic-embed-text
+```
+
+Pull the language model:
+
+```bash
+ollama pull qwen3:4b-instruct
+```
+
+Verify that both models are available:
+
+```bash
+ollama list
+```
+
+### 3. Start Ollama
+
+On macOS and Windows, launch the Ollama application.
+
+On Linux, the installation normally configures Ollama as a service. If it is not running, start it using:
+
+```bash
+ollama serve
+```
+
+Verify that the API is responding:
+
+```bash
+curl http://localhost:11434/api/tags
+```
+
+The Ollama API is normally available at:
+
+```text
+http://localhost:11434
+```
+
+### 4. Backend Setup
 
 ```bash
 cd backend
@@ -202,7 +296,13 @@ Interactive API documentation:
 http://localhost:8000/docs
 ```
 
-### Frontend Setup
+### 5. Database Setup
+
+PostgreSQL runs through Docker Compose.
+
+Use the Compose configuration in the `backend/` directory and ensure the database is running and migrations have been applied before using the document persistence APIs.
+
+### 6. Frontend Setup
 
 ```bash
 cd frontend
@@ -217,7 +317,7 @@ Frontend development server:
 http://localhost:5173
 ```
 
-### Running Tests
+### 7. Running Tests
 
 From the backend directory:
 
@@ -233,8 +333,10 @@ uv run pytest
 | Document processing and ingestion | Complete |
 | Embedding and vector storage | Complete |
 | Core RAG pipeline | Implemented |
-| FastAPI document and chat APIs | Complete |
-| React support assistant dashboard | In progress |
+| FastAPI document and chat APIs | Implemented |
+| Persistent document management | Implemented |
+| React Support Assistant | Implemented |
+| React Knowledge Base | Implemented |
 | Business data models and services | Planned |
 | Customer booking and payment workflows | Planned |
 | Conversation persistence | Planned |
@@ -242,7 +344,7 @@ uv run pytest
 | Advanced retrieval and evaluation | Planned |
 | Production hardening | Planned |
 
-**Overall project progress: approximately 41%.**
+**Overall project progress: approximately 60%.**
 
 Progress represents the current implementation roadmap, not production readiness.
 
@@ -268,7 +370,7 @@ Progress represents the current implementation roadmap, not production readiness
 
 ### Phase 4 – Application Interface
 - React dashboard.
-- Document upload.
+- Document upload and management.
 - AI-powered support chat.
 - Retrieved source references.
 
@@ -289,7 +391,7 @@ Progress represents the current implementation roadmap, not production readiness
 ### Phase 7 – Advanced AI Capabilities
 - Retrieval improvements.
 - Better context management.
-- Provider integrations.
+- Additional provider integrations.
 - AI response evaluation.
 
 ### Phase 8 – Production Engineering

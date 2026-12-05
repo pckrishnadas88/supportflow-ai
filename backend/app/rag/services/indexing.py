@@ -1,3 +1,4 @@
+
 from dataclasses import dataclass
 
 from app.ai.embeddings.base import EmbeddingProvider
@@ -20,12 +21,6 @@ class IndexingResult:
 class DocumentIndexingService:
     """
     Coordinates document embedding generation and vector storage.
-
-    Responsibilities:
-    1. Receive an already processed document.
-    2. Extract text from its chunks.
-    3. Generate embeddings through the configured provider.
-    4. Store chunks and embeddings in the vector database.
     """
 
     def __init__(
@@ -42,29 +37,34 @@ class DocumentIndexingService:
     ) -> IndexingResult:
         chunks = document.chunks
 
-        # Nothing to index if document processing produced no chunks.
         if not chunks:
             return IndexingResult(
                 document_fingerprint=document.document_fingerprint,
                 indexed_chunk_count=0,
             )
 
-        # Extract the text that will be converted into vectors.
         texts = [chunk.text for chunk in chunks]
 
-        # Generate embeddings using the configured embedding provider.
         embeddings = await self.embedding_provider.embed_documents(texts)
 
-        # Every chunk must have exactly one corresponding embedding.
         if len(embeddings) != len(chunks):
             raise DocumentIndexingError(
                 "Embedding count does not match document chunk count"
             )
 
-        # Persist chunks and their embeddings in the vector database.
         await self.vector_store.upsert_chunks(chunks, embeddings)
 
         return IndexingResult(
             document_fingerprint=document.document_fingerprint,
             indexed_chunk_count=len(chunks),
+        )
+
+    async def delete_document(
+        self,
+        document_fingerprint: str,
+    ) -> int:
+        """Delete all indexed chunks belonging to a document."""
+
+        return await self.vector_store.delete_document(
+            document_fingerprint
         )

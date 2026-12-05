@@ -1,8 +1,8 @@
+
 """
 Application configuration.
 
-Centralizes environment-specific settings so application
-code does not need to hardcode configuration values.
+Centralizes environment-specific settings.
 """
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -14,6 +14,12 @@ class Settings(BaseSettings):
     app_name: str = "SupportFlow AI"
     environment: str = "development"
     debug: bool = True
+
+    # PostgreSQL configuration
+    database_url: str = (
+        "postgresql+asyncpg://supportflow:"
+        "supportflow_dev_password@localhost:5433/supportflow"
+    )
 
     # Ollama configuration
     ollama_base_url: str = "http://localhost:11434"

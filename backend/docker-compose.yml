@@ -1,0 +1,25 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: supportflow-postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: supportflow
+      POSTGRES_USER: supportflow
+      POSTGRES_PASSWORD: supportflow_dev_password
+
+    ports:
+      - "5433:5432"
+
+    volumes:
+      - supportflow_postgres_data:/var/lib/postgresql/data
+
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U supportflow -d supportflow"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  supportflow_postgres_data:

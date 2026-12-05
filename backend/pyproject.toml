@@ -17,6 +17,9 @@ dependencies = [
     "httpx>=0.29.0",
     "chromadb>=1.5.9",
     "python-multipart>=0.0.34",
+    "sqlalchemy[asyncio]>=2.1.10",
+    "alembic>=1.20.1",
+    "asyncpg>=0.32.0",
 ]
 
 [project.optional-dependencies]
@@ -40,3 +43,6 @@ markers = [
 dev = [
     "pytest-asyncio>=1.5.0",
 ]
+[tool.setuptools.packages.find]
+include = ["app*"]
+exclude = ["tests*"]

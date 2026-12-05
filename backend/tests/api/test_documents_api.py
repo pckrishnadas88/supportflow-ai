@@ -1,21 +1,32 @@
+
 """
 Tests for the document upload API.
 
-These tests mock document ingestion and indexing so they do not
-require Ollama or ChromaDB.
+These tests mock document ingestion, indexing, PostgreSQL persistence,
+and permanent file storage so they do not require Ollama, ChromaDB,
+or a real database connection.
 """
 
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.api.dependencies import get_services
+from app.api.routes import documents
 from app.documents.schemas import (
     DocumentFormat,
     DocumentQualityReport,
 )
 from app.main import app
+
+
+TEST_DOCUMENT_FINGERPRINT = (
+    "doc_"
+    "7ab54d3a83eb8adf4f95f7167f335a3a"
+    "558e54fbd43458a0ae1117b3e32676ec"
+)
 
 
 class FakeDocumentIngestionService:
@@ -35,7 +46,7 @@ class FakeDocumentIngestionService:
         return SimpleNamespace(
             source_name=source_name,
             source_format=DocumentFormat.MARKDOWN,
-            document_fingerprint="doc_test123",
+            document_fingerprint=TEST_DOCUMENT_FINGERPRINT,
             quality_report=DocumentQualityReport(
                 is_usable=True,
                 character_count=100,
@@ -55,6 +66,23 @@ class FakeDocumentIndexingService:
         return SimpleNamespace(
             indexed_chunk_count=2
         )
+
+
+class FakeDocumentStorage:
+    """Simulates permanent document storage."""
+
+    def __init__(self, storage_path):
+        self.storage_path = storage_path
+        self.saved_source_path = None
+        self.saved_workspace_id = None
+        self.saved_file_format = None
+
+    def save(self, source_path, workspace_id, file_format):
+        self.saved_source_path = source_path
+        self.saved_workspace_id = workspace_id
+        self.saved_file_format = file_format
+
+        return str(self.storage_path)
 
 
 @pytest.fixture
@@ -79,20 +107,96 @@ def client(services):
     app.dependency_overrides.clear()
 
 
+@pytest.fixture
+def mock_document_persistence(monkeypatch, tmp_path):
+    """
+    Mock workspace lookup and PostgreSQL persistence.
+
+    Each test receives an independent fake document record.
+    """
+
+    workspace_id = uuid4()
+    document_id = uuid4()
+
+    created_records = []
+    updated_statuses = []
+
+    async def fake_get_demo_workspace_id():
+        return workspace_id
+
+    async def fake_create_document_record(**kwargs):
+        created_records.append(kwargs)
+        return SimpleNamespace(id=document_id)
+
+    async def fake_update_document_indexing_status(
+        document_id_arg,
+        **kwargs,
+    ):
+        updated_statuses.append(
+            {
+                "document_id": document_id_arg,
+                **kwargs,
+            }
+        )
+
+    monkeypatch.setattr(
+        documents,
+        "_get_demo_workspace_id",
+        fake_get_demo_workspace_id,
+    )
+
+    monkeypatch.setattr(
+        documents,
+        "create_document_record",
+        fake_create_document_record,
+    )
+
+    monkeypatch.setattr(
+        documents,
+        "update_document_indexing_status",
+        fake_update_document_indexing_status,
+    )
+
+    fake_storage_path = (
+        tmp_path / "permanent" / "test-document.md"
+    )
+    fake_storage_path.parent.mkdir(
+        parents=True,
+        exist_ok=True,
+    )
+
+    fake_storage = FakeDocumentStorage(fake_storage_path)
+
+    monkeypatch.setattr(
+        documents,
+        "LocalDocumentStorage",
+        lambda: fake_storage,
+    )
+
+    return SimpleNamespace(
+        workspace_id=workspace_id,
+        document_id=document_id,
+        created_records=created_records,
+        updated_statuses=updated_statuses,
+        storage=fake_storage,
+    )
+
+
 def test_upload_markdown_document_success(
     client,
     services,
     tmp_path,
     monkeypatch,
+    mock_document_persistence,
 ):
     """A valid Markdown document should be ingested and indexed."""
 
-    from app.api.routes import documents
+    upload_directory = tmp_path / "temporary_uploads"
 
     monkeypatch.setattr(
         documents,
         "UPLOAD_DIRECTORY",
-        tmp_path,
+        upload_directory,
     )
 
     response = client.post(
@@ -112,23 +216,55 @@ def test_upload_markdown_document_success(
 
     assert data["source_name"] == "refund-policy.md"
     assert data["source_format"] == "markdown"
-    assert data["document_fingerprint"] == "doc_test123"
+    assert data["document_fingerprint"] == TEST_DOCUMENT_FINGERPRINT
     assert data["indexed_chunk_count"] == 2
     assert data["quality_report"]["is_usable"] is True
 
-    # Confirm the original filename reached the ingestion service.
     assert (
         services.document_ingestion.received_source_name
         == "refund-policy.md"
     )
 
-    # Confirm the uploaded content reached the ingestion service.
     assert b"Customers have 14 days" in (
         services.document_ingestion.received_file_content
     )
 
-    # Temporary upload files should be removed after processing.
-    assert list(tmp_path.iterdir()) == []
+    assert (
+        mock_document_persistence.storage.saved_workspace_id
+        == mock_document_persistence.workspace_id
+    )
+
+    assert (
+        mock_document_persistence.storage.saved_file_format
+        == ".md"
+    )
+
+    assert len(mock_document_persistence.created_records) == 1
+
+    record = mock_document_persistence.created_records[0]
+
+    assert record["original_filename"] == "refund-policy.md"
+    assert record["file_size_bytes"] == 59
+
+    # PostgreSQL must receive the exact fingerprint produced by ingestion.
+    assert record["fingerprint"] == data["document_fingerprint"]
+    assert record["fingerprint"].startswith("doc_")
+    assert len(record["fingerprint"]) == 68
+
+    assert len(mock_document_persistence.updated_statuses) == 1
+
+    indexing_status = mock_document_persistence.updated_statuses[0]
+
+    assert indexing_status["document_id"] == (
+        mock_document_persistence.document_id
+    )
+    assert indexing_status["status"] == "indexed"
+    assert indexing_status["indexed_chunk_count"] == 2
+
+    assert (
+        not upload_directory.exists()
+        or list(upload_directory.iterdir()) == []
+    )
 
 
 def test_upload_unsupported_file_type(client):
@@ -159,12 +295,12 @@ def test_upload_document_exceeding_size_limit(
 ):
     """Files exceeding the configured limit should return HTTP 413."""
 
-    from app.api.routes import documents
+    upload_directory = tmp_path / "temporary_uploads"
 
     monkeypatch.setattr(
         documents,
         "UPLOAD_DIRECTORY",
-        tmp_path,
+        upload_directory,
     )
 
     services.document_ingestion.validator.max_file_size_bytes = 4
@@ -183,5 +319,7 @@ def test_upload_document_exceeding_size_limit(
     assert response.status_code == 413
     assert "20 MB upload limit" in response.json()["detail"]
 
-    # The temporary file must be removed even after an error.
-    assert list(tmp_path.iterdir()) == []
+    assert (
+        not upload_directory.exists()
+        or list(upload_directory.iterdir()) == []
+    )

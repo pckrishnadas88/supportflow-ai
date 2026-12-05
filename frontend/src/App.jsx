@@ -1,14 +1,48 @@
 
-import { useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
 
 const API_BASE_URL = "http://localhost:8000";
 
+function formatFileSize(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatDate(value) {
+  if (!value) return "—";
+
+  return new Date(value).toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+}
+
+async function readResponse(response) {
+  const result = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(result.detail || "The request failed.");
+  }
+
+  return result;
+}
+
 function App() {
+  const [activePage, setActivePage] = useState("assistant");
+
   const [question, setQuestion] = useState("");
   const [messages, setMessages] = useState([]);
   const [sending, setSending] = useState(false);
   const [chatError, setChatError] = useState("");
+
+  const [documents, setDocuments] = useState([]);
+  const [documentsLoading, setDocumentsLoading] = useState(false);
+  const [documentsError, setDocumentsError] = useState("");
+  const [documentMessage, setDocumentMessage] = useState("");
+  const [documentActionId, setDocumentActionId] = useState(null);
 
   const [selectedFile, setSelectedFile] = useState(null);
   const [uploading, setUploading] = useState(false);
@@ -16,6 +50,30 @@ function App() {
   const [uploadResult, setUploadResult] = useState(null);
 
   const fileInputRef = useRef(null);
+
+  const refreshDocuments = useCallback(async () => {
+    setDocumentsLoading(true);
+    setDocumentsError("");
+
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/v1/documents`
+      );
+
+      const result = await readResponse(response);
+      setDocuments(result.documents || []);
+    } catch (error) {
+      setDocumentsError(error.message || "Unable to load documents.");
+    } finally {
+      setDocumentsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (activePage === "knowledge") {
+      refreshDocuments();
+    }
+  }, [activePage, refreshDocuments]);
 
   async function handleChatSubmit(event) {
     event.preventDefault();
@@ -40,11 +98,7 @@ function App() {
         body: JSON.stringify({ question: submittedQuestion }),
       });
 
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.detail || "Unable to get an answer.");
-      }
+      const result = await readResponse(response);
 
       setMessages((previous) => [
         ...previous,
@@ -59,10 +113,6 @@ function App() {
     } finally {
       setSending(false);
     }
-  }
-
-  function useExampleQuestion(example) {
-    setQuestion(example);
   }
 
   function handleFileSelection(event) {
@@ -106,6 +156,7 @@ function App() {
     setUploading(true);
     setUploadError("");
     setUploadResult(null);
+    setDocumentMessage("");
 
     const formData = new FormData();
     formData.append("file", selectedFile);
@@ -119,11 +170,7 @@ function App() {
         }
       );
 
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.detail || "Document upload failed.");
-      }
+      const result = await readResponse(response);
 
       setUploadResult(result);
       setSelectedFile(null);
@@ -131,11 +178,78 @@ function App() {
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
+
+      await refreshDocuments();
     } catch (error) {
-      setUploadError(error.message || "Unable to connect to the backend.");
+      setUploadError(error.message || "Document upload failed.");
     } finally {
       setUploading(false);
     }
+  }
+
+  async function handleDeleteDocument(document) {
+    const confirmed = window.confirm(
+      `Delete "${document.original_filename}"?\n\nThis will remove the original file and its indexed content.`
+    );
+
+    if (!confirmed || documentActionId) return;
+
+    setDocumentActionId(document.id);
+    setDocumentMessage("");
+    setDocumentsError("");
+
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/v1/documents/${document.id}`,
+        { method: "DELETE" }
+      );
+
+      await readResponse(response);
+
+      setDocumentMessage(
+        `"${document.original_filename}" was deleted successfully.`
+      );
+
+      await refreshDocuments();
+    } catch (error) {
+      setDocumentsError(error.message || "Document deletion failed.");
+    } finally {
+      setDocumentActionId(null);
+    }
+  }
+
+  async function handleReindexDocument(document) {
+    if (documentActionId) return;
+
+    setDocumentActionId(document.id);
+    setDocumentMessage("");
+    setDocumentsError("");
+
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/v1/documents/${document.id}/reindex`,
+        { method: "POST" }
+      );
+
+      const result = await readResponse(response);
+
+      setDocumentMessage(
+        `"${document.original_filename}" was re-indexed successfully. ${result.indexed_chunk_count} chunks indexed.`
+      );
+
+      await refreshDocuments();
+    } catch (error) {
+      setDocumentsError(error.message || "Document re-indexing failed.");
+      await refreshDocuments();
+    } finally {
+      setDocumentActionId(null);
+    }
+  }
+
+  function openPage(page) {
+    setActivePage(page);
+    setDocumentMessage("");
+    setDocumentsError("");
   }
 
   return (
@@ -152,13 +266,23 @@ function App() {
         <div className="workspace-label">WORKSPACE</div>
 
         <nav className="sidebar-nav">
-          <div className="nav-item active">
+          <button
+            type="button"
+            className={`nav-item ${activePage === "assistant" ? "active" : ""}`}
+            onClick={() => openPage("assistant")}
+          >
             <span>◈</span> Support Assistant
-          </div>
-          <div className="nav-item">
+          </button>
+
+          <button
+            type="button"
+            className={`nav-item ${activePage === "knowledge" ? "active" : ""}`}
+            onClick={() => openPage("knowledge")}
+          >
             <span>▤</span> Knowledge Base
-          </div>
-          <div className="nav-item">
+          </button>
+
+          <div className="nav-item nav-item-disabled">
             <span>◎</span> Conversations
           </div>
         </nav>
@@ -187,7 +311,8 @@ function App() {
       <main className="main-area">
         <header className="topbar">
           <div className="breadcrumb">
-            Workspace <span>/</span> Support Assistant
+            Workspace <span>/</span>
+            {activePage === "assistant" ? "Support Assistant" : "Knowledge Base"}
           </div>
 
           <div className="topbar-right">
@@ -200,281 +325,416 @@ function App() {
         </header>
 
         <div className="page-content">
-          <section className="page-heading">
-            <div>
-              <div className="eyebrow">CUSTOMER EXPERIENCE</div>
-              <h1>Support Assistant</h1>
-              <p>
-                Help customers with policy questions and support requests.
-              </p>
-            </div>
-
-            <div className="model-indicator">
-              <span className="model-icon">✳</span>
-              <div>
-                <strong>AI Assistant</strong>
-                <span>Powered by configurable AI providers</span>
-              </div>
-            </div>
-          </section>
-
-          <section className="dashboard-grid">
-            <div className="chat-card">
-              <div className="card-header">
+          {activePage === "assistant" ? (
+            <>
+              <section className="page-heading">
                 <div>
-                  <h2>Conversation</h2>
-                  <p>Ask questions using your business knowledge</p>
+                  <div className="eyebrow">CUSTOMER EXPERIENCE</div>
+                  <h1>Support Assistant</h1>
+                  <p>
+                    Help customers with policy questions and support requests.
+                  </p>
                 </div>
-                <span className="conversation-status">
-                  {messages.length > 0 ? "ACTIVE SESSION" : "NEW SESSION"}
-                </span>
-              </div>
 
-              <div className="chat-body">
-                {messages.length === 0 ? (
-                  <div className="welcome-content">
-                    <div className="welcome-icon">✳</div>
-                    <h2>How can I help you today?</h2>
-                    <p>
-                      Ask questions about company policies, refunds,
-                      cancellations and customer support.
-                    </p>
-
-                    <div className="suggestion-list">
-                      <div className="suggestion-label">
-                        EXAMPLE QUESTIONS
-                      </div>
-
-                      {[
-                        "How many days do customers have to request a refund?",
-                        "What is the cancellation policy?",
-                        "What documents are available in the knowledge base?",
-                      ].map((example) => (
-                        <button
-                          type="button"
-                          className="suggestion"
-                          key={example}
-                          onClick={() => useExampleQuestion(example)}
-                        >
-                          <span>↗</span>
-                          {example}
-                        </button>
-                      ))}
-                    </div>
+                <div className="model-indicator">
+                  <span className="model-icon">✳</span>
+                  <div>
+                    <strong>AI Assistant</strong>
+                    <span>Powered by configurable AI providers</span>
                   </div>
-                ) : (
-                  <div className="message-list">
-                    {messages.map((message, index) => (
-                      <div
-                        className={`message-row ${message.role}`}
-                        key={`${message.role}-${index}`}
-                      >
-                        <div className="message-avatar">
-                          {message.role === "user" ? "You" : "AI"}
-                        </div>
+                </div>
+              </section>
 
-                        <div className="message-content">
-                          <div className="message-author">
-                            {message.role === "user"
-                              ? "You"
-                              : "SupportFlow AI"}
+              <section className="assistant-layout">
+                <div className="chat-card">
+                  <div className="card-header">
+                    <div>
+                      <h2>Conversation</h2>
+                      <p>Ask questions using your business knowledge</p>
+                    </div>
+                    <span className="conversation-status">
+                      {messages.length > 0 ? "ACTIVE SESSION" : "NEW SESSION"}
+                    </span>
+                  </div>
+
+                  <div className="chat-body">
+                    {messages.length === 0 ? (
+                      <div className="welcome-content">
+                        <div className="welcome-icon">✳</div>
+                        <h2>How can I help you today?</h2>
+                        <p>
+                          Ask questions about company policies, refunds,
+                          cancellations and customer support.
+                        </p>
+
+                        <div className="suggestion-list">
+                          <div className="suggestion-label">
+                            EXAMPLE QUESTIONS
                           </div>
 
-                          <div className="message-text">
-                            {message.content}
-                          </div>
-
-                          {message.role === "assistant" &&
-                            message.sources?.length > 0 && (
-                              <div className="source-list">
-                                <strong>Sources</strong>
-
-                                {message.sources.map((source, sourceIndex) => (
-                                  <div
-                                    className="source-item"
-                                    key={`${source.source_name}-${source.chunk_index}-${sourceIndex}`}
-                                  >
-                                    <span>
-                                      {source.source_name || "Document"}
-                                    </span>
-
-                                    {source.heading && (
-                                      <span>{source.heading}</span>
-                                    )}
-
-                                    {source.page_number != null && (
-                                      <span>
-                                        Page: {source.page_number}
-                                      </span>
-                                    )}
-                                  </div>
-                                ))}
-                              </div>
-                            )}
+                          {[
+                            "How many days do customers have to request a refund?",
+                            "What is the cancellation policy?",
+                            "What documents are available in the knowledge base?",
+                          ].map((example) => (
+                            <button
+                              type="button"
+                              className="suggestion"
+                              key={example}
+                              onClick={() => setQuestion(example)}
+                            >
+                              <span>↗</span>
+                              {example}
+                            </button>
+                          ))}
                         </div>
                       </div>
-                    ))}
+                    ) : (
+                      <div className="message-list">
+                        {messages.map((message, index) => (
+                          <div
+                            className={`message-row ${message.role}`}
+                            key={`${message.role}-${index}`}
+                          >
+                            <div className="message-avatar">
+                              {message.role === "user" ? "You" : "AI"}
+                            </div>
 
-                    {sending && (
-                      <div className="message-row assistant">
-                        <div className="message-avatar">AI</div>
-                        <div className="message-content">
-                          <div className="message-author">
-                            SupportFlow AI
+                            <div className="message-content">
+                              <div className="message-author">
+                                {message.role === "user"
+                                  ? "You"
+                                  : "SupportFlow AI"}
+                              </div>
+
+                              <div className="message-text">
+                                {message.content}
+                              </div>
+
+                              {message.role === "assistant" &&
+                                message.sources?.length > 0 && (
+                                  <div className="source-list">
+                                    <strong>Sources</strong>
+
+                                    {message.sources.map((source, sourceIndex) => (
+                                      <div
+                                        className="source-item"
+                                        key={`${source.source_name}-${source.chunk_index}-${sourceIndex}`}
+                                      >
+                                        <span>
+                                          {source.source_name || "Document"}
+                                        </span>
+
+                                        {source.heading && (
+                                          <span>{source.heading}</span>
+                                        )}
+
+                                        {source.page_number != null && (
+                                          <span>
+                                            Page: {source.page_number}
+                                          </span>
+                                        )}
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
+                            </div>
                           </div>
-                          <div className="message-text typing-indicator">
-                            Searching knowledge and generating an answer...
+                        ))}
+
+                        {sending && (
+                          <div className="message-row assistant">
+                            <div className="message-avatar">AI</div>
+                            <div className="message-content">
+                              <div className="message-author">
+                                SupportFlow AI
+                              </div>
+                              <div className="message-text typing-indicator">
+                                Searching knowledge and generating an answer...
+                              </div>
+                            </div>
                           </div>
-                        </div>
+                        )}
                       </div>
                     )}
                   </div>
-                )}
-              </div>
 
-              {chatError && (
-                <p className="chat-error" role="alert">
-                  {chatError}
-                </p>
-              )}
+                  {chatError && (
+                    <p className="chat-error" role="alert">
+                      {chatError}
+                    </p>
+                  )}
 
-              <form className="composer" onSubmit={handleChatSubmit}>
-                <input
-                  value={question}
-                  onChange={(event) => setQuestion(event.target.value)}
-                  placeholder="Ask SupportFlow anything..."
-                  disabled={sending}
-                />
+                  <form className="composer" onSubmit={handleChatSubmit}>
+                    <input
+                      value={question}
+                      onChange={(event) => setQuestion(event.target.value)}
+                      placeholder="Ask SupportFlow anything..."
+                      disabled={sending}
+                    />
 
-                <button
-                  type="submit"
-                  disabled={!question.trim() || sending}
-                >
-                  {sending ? "Sending..." : "Send"}
-                  <span>↑</span>
-                </button>
-              </form>
+                    <button
+                      type="submit"
+                      disabled={!question.trim() || sending}
+                    >
+                      {sending ? "Sending..." : "Send"}
+                      <span>↑</span>
+                    </button>
+                  </form>
 
-              <div className="chat-disclaimer">
-                AI responses should be verified against their cited sources.
-              </div>
-            </div>
-
-            <aside className="knowledge-card">
-              <div className="card-header">
+                  <div className="chat-disclaimer">
+                    AI responses should be verified against their cited sources.
+                  </div>
+                </div>
+              </section>
+            </>
+          ) : (
+            <>
+              <section className="page-heading">
                 <div>
-                  <h2>Knowledge Base</h2>
-                  <p>Manage support documents</p>
+                  <div className="eyebrow">KNOWLEDGE MANAGEMENT</div>
+                  <h1>Knowledge Base</h1>
+                  <p>
+                    Manage the documents used by your AI assistant to answer
+                    support questions.
+                  </p>
                 </div>
-                <span className="document-icon">▤</span>
-              </div>
 
-              <div className="upload-box">
-                <div className="upload-symbol">↑</div>
-                <h3>Upload a document</h3>
-                <p>
-                  Add company policies and support documentation
-                  to your knowledge base.
-                </p>
+                <div className="knowledge-summary">
+                  <span className="knowledge-summary-icon">▤</span>
+                  <div>
+                    <strong>{documents.length}</strong>
+                    <span>Documents</span>
+                  </div>
+                </div>
+              </section>
 
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept=".pdf,.md,.markdown"
-                  onChange={handleFileSelection}
-                  hidden
-                />
+              <section className="knowledge-page">
+                <div className="knowledge-upload-card">
+                  <div className="knowledge-upload-heading">
+                    <div>
+                      <h2>Add knowledge</h2>
+                      <p>
+                        Upload policies, FAQs and other support documents.
+                      </p>
+                    </div>
+                    <span className="document-icon">↑</span>
+                  </div>
 
-                <button
-                  type="button"
-                  className="upload-button"
-                  disabled={uploading}
-                  onClick={() => fileInputRef.current?.click()}
-                >
-                  Choose files
-                </button>
+                  <form className="document-upload-form" onSubmit={handleUpload}>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept=".pdf,.md,.markdown"
+                      onChange={handleFileSelection}
+                      hidden
+                    />
 
-                <span className="file-types">
-                  PDF, MD · Maximum 20 MB
-                </span>
+                    <div className="upload-selection">
+                      <div className="upload-selection-icon">↑</div>
+                      <div className="upload-selection-text">
+                        <strong>
+                          {selectedFile
+                            ? selectedFile.name
+                            : "Choose a document to upload"}
+                        </strong>
+                        <span>PDF or Markdown · Maximum 20 MB</span>
+                      </div>
 
-                {selectedFile && (
-                  <p className="upload-feedback">
-                    Selected: {selectedFile.name}
-                  </p>
-                )}
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        disabled={uploading}
+                        onClick={() => fileInputRef.current?.click()}
+                      >
+                        Browse files
+                      </button>
+                    </div>
 
-                {selectedFile && (
-                  <button
-                    type="button"
-                    className="upload-button"
-                    disabled={uploading}
-                    onClick={handleUpload}
-                  >
-                    {uploading ? "Uploading and indexing..." : "Upload document"}
-                  </button>
-                )}
+                    {uploadError && (
+                      <p className="upload-error" role="alert">
+                        {uploadError}
+                      </p>
+                    )}
 
-                {uploading && (
-                  <p className="upload-feedback">
-                    Processing your document. This may take a moment.
-                  </p>
-                )}
+                    {uploadResult && (
+                      <div className="upload-success" role="status">
+                        <strong>Document indexed successfully</strong>
+                        <p>{uploadResult.source_name}</p>
+                        <p>
+                          Indexed chunks: {uploadResult.indexed_chunk_count}
+                        </p>
+                      </div>
+                    )}
 
-                {uploadError && (
-                  <p className="upload-error" role="alert">
-                    {uploadError}
-                  </p>
-                )}
+                    {selectedFile && (
+                      <div className="upload-submit-row">
+                        <span>
+                          {formatFileSize(selectedFile.size)}
+                        </span>
+                        <button
+                          type="submit"
+                          className="primary-button"
+                          disabled={uploading}
+                        >
+                          {uploading ? "Uploading and indexing..." : "Upload document"}
+                        </button>
+                      </div>
+                    )}
 
-                {uploadResult && (
-                  <div className="upload-success" role="status">
-                    <strong>Document indexed successfully</strong>
-                    <p>
-                      {uploadResult.source_name || selectedFile?.name || "Document"}
+                    {uploading && (
+                      <p className="upload-feedback">
+                        Processing your document. This may take a moment.
+                      </p>
+                    )}
+                  </form>
+                </div>
+
+                <div className="document-list-card">
+                  <div className="document-list-heading">
+                    <div>
+                      <h2>Documents</h2>
+                      <p>
+                        Documents available to your support assistant.
+                      </p>
+                    </div>
+
+                    <button
+                      type="button"
+                      className="secondary-button"
+                      onClick={refreshDocuments}
+                      disabled={documentsLoading}
+                    >
+                      {documentsLoading ? "Refreshing..." : "Refresh"}
+                    </button>
+                  </div>
+
+                  {documentsError && (
+                    <p className="upload-error document-alert" role="alert">
+                      {documentsError}
                     </p>
-                    <p>
-                      Indexed chunks: {
-                        uploadResult.indexed_chunk_count ??
-                        uploadResult.chunks_indexed ??
-                        "—"
-                      }
+                  )}
+
+                  {documentMessage && (
+                    <p className="document-success-message" role="status">
+                      {documentMessage}
                     </p>
-                  </div>
-                )}
-              </div>
+                  )}
 
-              <div className="knowledge-divider" />
+                  {documentsLoading && documents.length === 0 ? (
+                    <div className="document-empty-state">
+                      Loading documents...
+                    </div>
+                  ) : documents.length === 0 ? (
+                    <div className="document-empty-state">
+                      <div className="document-empty-icon">▤</div>
+                      <strong>No documents yet</strong>
+                      <p>
+                        Upload your first document to start building your
+                        knowledge base.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="document-table-wrapper">
+                      <table className="document-table">
+                        <thead>
+                          <tr>
+                            <th>DOCUMENT</th>
+                            <th>SIZE</th>
+                            <th>STATUS</th>
+                            <th>CHUNKS</th>
+                            <th>LAST INDEXED</th>
+                            <th>ACTIONS</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {documents.map((document) => {
+                            const isBusy = documentActionId === document.id;
 
-              <div className="knowledge-section">
-                <h3>How it works</h3>
+                            return (
+                              <tr key={document.id}>
+                                <td>
+                                  <div className="document-name-cell">
+                                    <span className="file-type-icon">
+                                      {document.file_format === "pdf"
+                                        ? "PDF"
+                                        : "MD"}
+                                    </span>
+                                    <div>
+                                      <strong>
+                                        {document.original_filename}
+                                      </strong>
+                                      <span>
+                                        Added {formatDate(document.created_at)}
+                                      </span>
+                                    </div>
+                                  </div>
+                                </td>
 
-                <div className="process-step">
-                  <span className="step-number">01</span>
-                  <div>
-                    <strong>Upload documents</strong>
-                    <p>Add your business knowledge</p>
-                  </div>
+                                <td>{formatFileSize(document.file_size_bytes)}</td>
+
+                                <td>
+                                  <span
+                                    className={`status-badge status-${document.indexing_status}`}
+                                  >
+                                    <span />
+                                    {document.indexing_status}
+                                  </span>
+                                </td>
+
+                                <td>{document.indexed_chunk_count}</td>
+
+                                <td>{formatDate(document.indexed_at)}</td>
+
+                                <td>
+                                  <div className="document-actions">
+                                    <button
+                                      type="button"
+                                      className="table-action"
+                                      disabled={Boolean(documentActionId)}
+                                      onClick={() =>
+                                        handleReindexDocument(document)
+                                      }
+                                    >
+                                      {isBusy ? "Working..." : "Re-index"}
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      className="table-action table-action-danger"
+                                      disabled={Boolean(documentActionId)}
+                                      onClick={() =>
+                                        handleDeleteDocument(document)
+                                      }
+                                    >
+                                      Delete
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+
+                  {documents.some((document) => document.indexing_error) && (
+                    <div className="document-errors">
+                      {documents
+                        .filter((document) => document.indexing_error)
+                        .map((document) => (
+                          <p key={document.id}>
+                            <strong>{document.original_filename}:</strong>{" "}
+                            {document.indexing_error}
+                          </p>
+                        ))}
+                    </div>
+                  )}
                 </div>
-
-                <div className="process-step">
-                  <span className="step-number">02</span>
-                  <div>
-                    <strong>Generate embeddings</strong>
-                    <p>Convert content into searchable vectors</p>
-                  </div>
-                </div>
-
-                <div className="process-step">
-                  <span className="step-number">03</span>
-                  <div>
-                    <strong>Retrieve relevant content</strong>
-                    <p>Ground AI responses in your documents</p>
-                  </div>
-                </div>
-              </div>
-            </aside>
-          </section>
+              </section>
+            </>
+          )}
 
           <footer className="page-footer">
             <span>SupportFlow AI</span>

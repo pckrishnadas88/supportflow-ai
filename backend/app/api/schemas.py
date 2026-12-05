@@ -1,9 +1,10 @@
+
 """
 Pydantic schemas for the SupportFlow HTTP API.
-
-These schemas define the data exchanged between the frontend
-and backend. They are separate from internal document schemas.
 """
+
+from datetime import datetime
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -22,6 +23,37 @@ class DocumentUploadResponse(BaseModel):
     document_fingerprint: str
     indexed_chunk_count: int = Field(ge=0)
     quality_report: DocumentQualityReport
+
+
+class DocumentListItem(BaseModel):
+    """Metadata for a document displayed in the dashboard."""
+
+    id: UUID
+    original_filename: str
+    file_format: str
+    content_type: str | None
+    file_size_bytes: int
+    indexing_status: str
+    indexed_chunk_count: int
+    indexing_error: str | None
+    indexed_at: datetime | None
+    created_at: datetime
+
+
+class DocumentListResponse(BaseModel):
+    """Collection of documents belonging to a workspace."""
+
+    documents: list[DocumentListItem]
+    total: int
+
+
+class DocumentDeleteResponse(BaseModel):
+    """Result of deleting a document and its indexed chunks."""
+
+    id: UUID
+    original_filename: str
+    deleted_chunk_count: int
+    message: str
 
 
 class ChatRequest(BaseModel):
