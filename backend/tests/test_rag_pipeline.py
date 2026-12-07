@@ -1,11 +1,16 @@
 
 """Tests for the end-to-end RAG pipeline."""
 
+from uuid import UUID
+
 import pytest
 
 from app.rag.schemas import AnswerSource, RAGAnswer
 from app.rag.services.pipeline import RAGPipeline
 from app.vectorstores.base import RetrievedChunk
+
+
+WORKSPACE_ID = UUID("11111111-1111-1111-1111-111111111111")
 
 
 class FakeRetrievalService:
@@ -14,10 +19,17 @@ class FakeRetrievalService:
     def __init__(self, results):
         self.results = results
         self.received_query = None
+        self.received_workspace_id = None
         self.received_limit = None
 
-    async def retrieve(self, query: str, limit: int = 5):
+    async def retrieve(
+        self,
+        query: str,
+        workspace_id: UUID,
+        limit: int = 5,
+    ):
         self.received_query = query
+        self.received_workspace_id = workspace_id
         self.received_limit = limit
         return self.results
 
@@ -107,6 +119,7 @@ async def test_pipeline_retrieves_context_and_generates_answer():
 
     answer = await pipeline.answer(
         question="What is the refund period?",
+        workspace_id=WORKSPACE_ID,
         limit=3,
     )
 
@@ -114,6 +127,7 @@ async def test_pipeline_retrieves_context_and_generates_answer():
     assert answer.answer == "You can request a refund within 7 days."
 
     assert retrieval.received_query == "What is the refund period?"
+    assert retrieval.received_workspace_id == WORKSPACE_ID
     assert retrieval.received_limit == 3
 
     assert context_assembler.received_chunks == chunks
@@ -152,7 +166,10 @@ async def test_pipeline_returns_fallback_when_no_context_is_available():
         answer_generation_service=generation,
     )
 
-    answer = await pipeline.answer("What is the refund period?")
+    answer = await pipeline.answer(
+        "What is the refund period?",
+        workspace_id=WORKSPACE_ID,
+    )
 
     assert isinstance(answer, RAGAnswer)
 
@@ -163,6 +180,7 @@ async def test_pipeline_returns_fallback_when_no_context_is_available():
 
     assert answer.sources == []
     assert generation.called is False
+    assert retrieval.received_workspace_id == WORKSPACE_ID
 
 
 @pytest.mark.asyncio
@@ -178,7 +196,10 @@ async def test_pipeline_rejects_empty_question():
     )
 
     with pytest.raises(ValueError, match="Question must not be empty"):
-        await pipeline.answer("   ")
+        await pipeline.answer(
+            "   ",
+            workspace_id=WORKSPACE_ID,
+        )
 
     assert retrieval.received_query is None
     assert generation.called is False
@@ -209,7 +230,10 @@ async def test_pipeline_preserves_pdf_source_metadata():
         answer_generation_service=generation,
     )
 
-    answer = await pipeline.answer("What are the refund conditions?")
+    answer = await pipeline.answer(
+        "What are the refund conditions?",
+        workspace_id=WORKSPACE_ID,
+    )
 
     assert answer.sources == [
         AnswerSource(

@@ -1,14 +1,14 @@
-"""
-Customer chat API.
 
-Accepts customer questions and returns grounded answers
-with references to the retrieved support documents.
-"""
+"""Authenticated customer chat API."""
 
 from fastapi import APIRouter, Depends
 
 from app.api.dependencies import ApplicationServices, get_services
 from app.api.schemas import ChatRequest, ChatResponse
+from app.auth.dependencies import (
+    WorkspaceContext,
+    get_current_workspace,
+)
 
 router = APIRouter(prefix="/chat", tags=["Chat"])
 
@@ -19,16 +19,14 @@ router = APIRouter(prefix="/chat", tags=["Chat"])
 )
 async def chat(
     request: ChatRequest,
+    workspace_context: WorkspaceContext = Depends(get_current_workspace),
     services: ApplicationServices = Depends(get_services),
 ) -> ChatResponse:
-    """Answer a customer question using the RAG pipeline."""
+    """Answer a question using the authenticated workspace's documents."""
 
     result = await services.rag_pipeline.answer(
         question=request.question,
+        workspace_id=workspace_context.workspace.id,
     )
 
-    # Convert the RAGAnswer model into a dictionary
-    # before validating it as ChatResponse.
-    return ChatResponse.model_validate(
-        result.model_dump()
-    )
+    return ChatResponse.model_validate(result.model_dump())

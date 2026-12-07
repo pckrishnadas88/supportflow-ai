@@ -1,8 +1,10 @@
-"""Persistent ChromaDB implementation of the VectorStore contract."""
+
+"""Persistent, workspace-isolated ChromaDB implementation."""
 
 import asyncio
 from collections.abc import Sequence
 from pathlib import Path
+from uuid import UUID
 
 import chromadb
 
@@ -11,7 +13,7 @@ from app.vectorstores.base import RetrievedChunk, VectorStore
 
 
 class ChromaVectorStore:
-    """Store and retrieve document embeddings using local ChromaDB."""
+    """Store and retrieve document embeddings using ChromaDB."""
 
     def __init__(
         self,
@@ -20,13 +22,10 @@ class ChromaVectorStore:
     ) -> None:
         self.persist_directory = str(persist_directory)
 
-        # PersistentClient saves the database locally.
         self.client = chromadb.PersistentClient(
             path=self.persist_directory
         )
 
-        # We generate embeddings ourselves using Ollama.
-        # Therefore, no ChromaDB embedding function is configured.
         self.collection = self.client.get_or_create_collection(
             name=collection_name,
             metadata={"hnsw:space": "cosine"},
@@ -36,6 +35,7 @@ class ChromaVectorStore:
         self,
         chunks: Sequence[DocumentChunk],
         embeddings: Sequence[list[float]],
+        workspace_id: UUID,
     ) -> None:
         if len(chunks) != len(embeddings):
             raise ValueError("Chunks and embeddings must have equal lengths")
@@ -47,19 +47,25 @@ class ChromaVectorStore:
             self._upsert_sync,
             chunks,
             embeddings,
+            str(workspace_id),
         )
 
     def _upsert_sync(
         self,
         chunks: Sequence[DocumentChunk],
         embeddings: Sequence[list[float]],
+        workspace_id: str,
     ) -> None:
         self.collection.upsert(
-            ids=[chunk.chunk_id for chunk in chunks],
+            # Chunk IDs are namespaced to prevent cross-workspace collisions.
+            ids=[
+                self._scoped_chunk_id(workspace_id, chunk.chunk_id)
+                for chunk in chunks
+            ],
             embeddings=[list(vector) for vector in embeddings],
             documents=[chunk.text for chunk in chunks],
             metadatas=[
-                self._build_metadata(chunk)
+                self._build_metadata(chunk, workspace_id)
                 for chunk in chunks
             ],
         )
@@ -67,6 +73,7 @@ class ChromaVectorStore:
     async def search(
         self,
         query_embedding: Sequence[float],
+        workspace_id: UUID,
         limit: int = 5,
     ) -> list[RetrievedChunk]:
         if limit < 1:
@@ -78,17 +85,20 @@ class ChromaVectorStore:
         return await asyncio.to_thread(
             self._search_sync,
             list(query_embedding),
+            str(workspace_id),
             limit,
         )
 
     def _search_sync(
         self,
         query_embedding: list[float],
+        workspace_id: str,
         limit: int,
     ) -> list[RetrievedChunk]:
         results = self.collection.query(
             query_embeddings=[query_embedding],
             n_results=limit,
+            where={"workspace_id": workspace_id},
             include=["documents", "metadatas", "distances"],
         )
 
@@ -124,15 +134,26 @@ class ChromaVectorStore:
     async def delete_document(
         self,
         document_fingerprint: str,
+        workspace_id: UUID,
     ) -> int:
         return await asyncio.to_thread(
             self._delete_sync,
             document_fingerprint,
+            str(workspace_id),
         )
 
-    def _delete_sync(self, document_fingerprint: str) -> int:
+    def _delete_sync(
+        self,
+        document_fingerprint: str,
+        workspace_id: str,
+    ) -> int:
         existing = self.collection.get(
-            where={"document_fingerprint": document_fingerprint},
+            where={
+                "$and": [
+                    {"workspace_id": workspace_id},
+                    {"document_fingerprint": document_fingerprint},
+                ]
+            },
             include=[],
         )
 
@@ -144,8 +165,16 @@ class ChromaVectorStore:
         return len(ids)
 
     @staticmethod
-    def _build_metadata(chunk: DocumentChunk) -> dict:
+    def _scoped_chunk_id(workspace_id: str, chunk_id: str) -> str:
+        return f"{workspace_id}:{chunk_id}"
+
+    @staticmethod
+    def _build_metadata(
+        chunk: DocumentChunk,
+        workspace_id: str,
+    ) -> dict:
         metadata = {
+            "workspace_id": workspace_id,
             "document_fingerprint": chunk.document_fingerprint,
             "chunk_index": chunk.chunk_index,
             "source_name": chunk.source_name,
@@ -158,7 +187,6 @@ class ChromaVectorStore:
         if chunk.heading is not None:
             metadata["heading"] = chunk.heading
 
-        # Only scalar metadata values are supported by ChromaDB.
         for key, value in chunk.metadata.items():
             if isinstance(value, (str, int, float, bool)):
                 metadata[key] = value
@@ -172,7 +200,9 @@ class ChromaVectorStore:
         metadata: dict,
     ) -> DocumentChunk:
         return DocumentChunk(
-            chunk_id=chunk_id,
+            # Return the original deterministic chunk ID, not the
+            # workspace-prefixed Chroma storage ID.
+            chunk_id=chunk_id.split(":", 1)[1],
             document_fingerprint=metadata["document_fingerprint"],
             text=text,
             chunk_index=metadata["chunk_index"],
@@ -184,6 +214,7 @@ class ChromaVectorStore:
                 key: value
                 for key, value in metadata.items()
                 if key not in {
+                    "workspace_id",
                     "document_fingerprint",
                     "chunk_index",
                     "source_name",

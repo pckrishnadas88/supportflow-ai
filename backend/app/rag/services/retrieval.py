@@ -1,15 +1,14 @@
 
-"""Retrieval service for finding relevant document chunks."""
+"""Workspace-scoped retrieval service."""
+
+from uuid import UUID
 
 from app.ai.embeddings.base import EmbeddingProvider
 from app.vectorstores.base import RetrievedChunk, VectorStore
 
 
 class RetrievalService:
-    """
-    Converts user questions into embeddings and retrieves
-    relevant document chunks from the configured vector store.
-    """
+    """Embeds questions and retrieves workspace-specific document chunks."""
 
     def __init__(
         self,
@@ -22,11 +21,10 @@ class RetrievalService:
     async def retrieve(
         self,
         query: str,
+        workspace_id: UUID,
         limit: int = 5,
     ) -> list[RetrievedChunk]:
-        """
-        Retrieve the most relevant chunks for a user question.
-        """
+        """Retrieve relevant chunks only from the specified workspace."""
 
         if not query.strip():
             raise ValueError("Search query must not be empty")
@@ -34,13 +32,10 @@ class RetrievalService:
         if limit < 1:
             raise ValueError("Search limit must be at least 1")
 
-        # Convert the user's question into an embedding vector.
         query_embedding = await self.embedding_provider.embed_query(query)
 
-        # Search the vector database using that embedding.
-        results = await self.vector_store.search(
+        return await self.vector_store.search(
             query_embedding=query_embedding,
+            workspace_id=workspace_id,
             limit=limit,
         )
-
-        return results

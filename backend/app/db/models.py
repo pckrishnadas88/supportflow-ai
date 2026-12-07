@@ -2,14 +2,16 @@
 """
 SQLAlchemy database models.
 
-A workspace owns its documents. This provides the foundation
-for workspace-level access control and future authentication.
+A workspace owns its documents and has users with specific
+membership roles. Authentication and authorization are scoped
+to workspace membership.
 """
 
 import uuid
 from datetime import datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     DateTime,
     ForeignKey,
@@ -24,6 +26,50 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db.base import Base
+
+
+class User(Base):
+    """Represents a registered SupportFlow user."""
+
+    __tablename__ = "users"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    email: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+
+    password_hash: Mapped[str] = mapped_column(
+        String(255),
+        nullable=False,
+    )
+
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        default=True,
+        server_default=text("true"),
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
 
 
 class Workspace(Base):
@@ -47,6 +93,64 @@ class Workspace(Base):
         nullable=False,
         unique=True,
         index=True,
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        nullable=False,
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        server_default=func.now(),
+        onupdate=func.now(),
+        nullable=False,
+    )
+
+
+class WorkspaceMembership(Base):
+    """Connects a user to a workspace with a specific role."""
+
+    __tablename__ = "workspace_memberships"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "workspace_id",
+            name="uq_workspace_membership_user_workspace",
+        ),
+        CheckConstraint(
+            "role IN ('owner', 'admin', 'member')",
+            name="ck_workspace_membership_role",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("workspaces.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+
+    role: Mapped[str] = mapped_column(
+        String(20),
+        nullable=False,
+        default="member",
+        server_default=text("'member'"),
     )
 
     created_at: Mapped[datetime] = mapped_column(
@@ -118,7 +222,6 @@ class Document(Base):
         nullable=False,
     )
 
-    # SHA-256 fingerprint: "doc_" prefix + 64 hexadecimal characters.
     fingerprint: Mapped[str] = mapped_column(
         String(80),
         nullable=False,

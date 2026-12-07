@@ -1,5 +1,6 @@
 
 from dataclasses import dataclass
+from uuid import UUID
 
 from app.ai.embeddings.base import EmbeddingProvider
 from app.documents.schemas import DocumentIngestionResult
@@ -19,9 +20,7 @@ class IndexingResult:
 
 
 class DocumentIndexingService:
-    """
-    Coordinates document embedding generation and vector storage.
-    """
+    """Coordinates document embeddings and workspace-scoped storage."""
 
     def __init__(
         self,
@@ -34,6 +33,7 @@ class DocumentIndexingService:
     async def index_document(
         self,
         document: DocumentIngestionResult,
+        workspace_id: UUID,
     ) -> IndexingResult:
         chunks = document.chunks
 
@@ -52,7 +52,11 @@ class DocumentIndexingService:
                 "Embedding count does not match document chunk count"
             )
 
-        await self.vector_store.upsert_chunks(chunks, embeddings)
+        await self.vector_store.upsert_chunks(
+            chunks,
+            embeddings,
+            workspace_id=workspace_id,
+        )
 
         return IndexingResult(
             document_fingerprint=document.document_fingerprint,
@@ -62,9 +66,11 @@ class DocumentIndexingService:
     async def delete_document(
         self,
         document_fingerprint: str,
+        workspace_id: UUID,
     ) -> int:
-        """Delete all indexed chunks belonging to a document."""
+        """Delete indexed chunks belonging to a workspace document."""
 
         return await self.vector_store.delete_document(
-            document_fingerprint
+            document_fingerprint,
+            workspace_id=workspace_id,
         )

@@ -1,5 +1,6 @@
-
 """Full RAG integration test using real Ollama and ChromaDB."""
+
+from uuid import UUID
 
 import pytest
 
@@ -18,6 +19,9 @@ from app.rag.services.indexing import DocumentIndexingService
 from app.rag.services.pipeline import RAGPipeline
 from app.rag.services.retrieval import RetrievalService
 from app.vectorstores.chroma import ChromaVectorStore
+
+
+WORKSPACE_ID = UUID("11111111-1111-4111-8111-111111111111")
 
 
 @pytest.mark.integration
@@ -66,7 +70,10 @@ async def test_full_rag_pipeline_with_ollama_and_chroma(tmp_path):
         vector_store=vector_store,
     )
 
-    indexing_result = await indexing_service.index_document(document)
+    indexing_result = await indexing_service.index_document(
+        document,
+        workspace_id=WORKSPACE_ID,
+    )
 
     assert indexing_result.indexed_chunk_count == 1
 
@@ -93,7 +100,8 @@ async def test_full_rag_pipeline_with_ollama_and_chroma(tmp_path):
     )
 
     result = await pipeline.answer(
-        question="How many days do customers have to request a refund?"
+        question="How many days do customers have to request a refund?",
+        workspace_id=WORKSPACE_ID,
     )
 
     assert isinstance(result, RAGAnswer)

@@ -1,3 +1,5 @@
+from uuid import UUID
+
 import pytest
 
 from app.ai.embeddings.ollama import OllamaEmbeddingProvider
@@ -11,7 +13,11 @@ from app.rag.services.indexing import DocumentIndexingService
 from app.vectorstores.chroma import ChromaVectorStore
 
 
+WORKSPACE_ID = UUID("11111111-1111-4111-8111-111111111111")
+
+
 @pytest.mark.integration
+@pytest.mark.asyncio
 async def test_ollama_chroma_rag_pipeline(tmp_path):
     """Verify real Ollama embeddings, indexing and ChromaDB retrieval."""
 
@@ -53,13 +59,16 @@ async def test_ollama_chroma_rag_pipeline(tmp_path):
         chunks=[chunk],
     )
 
-    # Generate document embeddings and index the document.
     indexing_service = DocumentIndexingService(
         embedding_provider=embedding_provider,
         vector_store=vector_store,
     )
 
-    indexing_result = await indexing_service.index_document(document)
+    # Generate document embeddings and index the document.
+    indexing_result = await indexing_service.index_document(
+        document,
+        workspace_id=WORKSPACE_ID,
+    )
 
     assert indexing_result.indexed_chunk_count == 1
 
@@ -70,6 +79,7 @@ async def test_ollama_chroma_rag_pipeline(tmp_path):
 
     results = await vector_store.search(
         query_embedding=query_embedding,
+        workspace_id=WORKSPACE_ID,
         limit=1,
     )
 

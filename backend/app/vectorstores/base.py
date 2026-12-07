@@ -1,6 +1,8 @@
+
 """Provider-independent vector storage contract."""
 
 from typing import Protocol, Sequence
+from uuid import UUID
 
 from app.documents.schemas import DocumentChunk
 
@@ -18,27 +20,30 @@ class RetrievedChunk:
 
 
 class VectorStore(Protocol):
-    """Contract for vector database implementations."""
+    """Contract for workspace-isolated vector storage."""
 
     async def upsert_chunks(
         self,
         chunks: Sequence[DocumentChunk],
         embeddings: Sequence[list[float]],
+        workspace_id: UUID,
     ) -> None:
-        """Store or update document chunks and their embeddings."""
+        """Store or update chunks belonging to a workspace."""
         ...
 
     async def search(
         self,
         query_embedding: Sequence[float],
+        workspace_id: UUID,
         limit: int = 5,
     ) -> list[RetrievedChunk]:
-        """Find the most similar document chunks."""
+        """Search only within the specified workspace."""
         ...
 
     async def delete_document(
         self,
         document_fingerprint: str,
+        workspace_id: UUID,
     ) -> int:
-        """Delete all chunks belonging to a document."""
+        """Delete a document's chunks from the specified workspace."""
         ...

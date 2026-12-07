@@ -1,6 +1,5 @@
-# tests/test_indexing_service.py
-
 import pytest
+from uuid import UUID
 
 from app.documents.schemas import (
     DocumentChunk,
@@ -14,9 +13,11 @@ from app.rag.services.indexing import (
 )
 
 
+WORKSPACE_ID = UUID("11111111-1111-4111-8111-111111111111")
+
+
 def create_sample_ingestion_result():
     """Build a small document ingestion result for indexing tests."""
-
     fingerprint = "test-document-fingerprint"
 
     chunks = [
@@ -73,10 +74,12 @@ class FakeVectorStore:
     def __init__(self):
         self.saved_chunks = []
         self.saved_embeddings = []
+        self.saved_workspace_id = None
 
-    async def upsert_chunks(self, chunks, embeddings):
+    async def upsert_chunks(self, chunks, embeddings, workspace_id):
         self.saved_chunks = list(chunks)
         self.saved_embeddings = list(embeddings)
+        self.saved_workspace_id = workspace_id
 
 
 class MismatchedEmbeddingProvider:
@@ -89,7 +92,6 @@ class MismatchedEmbeddingProvider:
 @pytest.mark.asyncio
 async def test_index_document_stores_chunks_and_embeddings():
     sample_ingestion_result = create_sample_ingestion_result()
-
     vector_store = FakeVectorStore()
 
     service = DocumentIndexingService(
@@ -97,15 +99,18 @@ async def test_index_document_stores_chunks_and_embeddings():
         vector_store=vector_store,
     )
 
-    result = await service.index_document(sample_ingestion_result)
+    result = await service.index_document(
+        sample_ingestion_result,
+        workspace_id=WORKSPACE_ID,
+    )
 
     assert result.document_fingerprint == (
         sample_ingestion_result.document_fingerprint
     )
     assert result.indexed_chunk_count == 2
-
     assert vector_store.saved_chunks == sample_ingestion_result.chunks
     assert len(vector_store.saved_embeddings) == 2
+    assert vector_store.saved_workspace_id == WORKSPACE_ID
 
 
 @pytest.mark.asyncio
@@ -119,7 +124,10 @@ async def test_index_document_rejects_mismatched_embedding_count():
     )
 
     with pytest.raises(DocumentIndexingError):
-        await service.index_document(sample_ingestion_result)
+        await service.index_document(
+            sample_ingestion_result,
+            workspace_id=WORKSPACE_ID,
+        )
 
     # Invalid embeddings must never reach the vector store.
     assert vector_store.saved_chunks == []

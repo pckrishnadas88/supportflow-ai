@@ -21,6 +21,11 @@ class Settings(BaseSettings):
         "supportflow_dev_password@localhost:5433/supportflow"
     )
 
+    # JWT authentication configuration
+    jwt_secret_key: str
+    jwt_algorithm: str = "HS256"
+    access_token_expire_minutes: int = 30
+
     # Ollama configuration
     ollama_base_url: str = "http://localhost:11434"
     ollama_embedding_model: str = "nomic-embed-text:latest"

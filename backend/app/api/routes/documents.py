@@ -3,7 +3,7 @@
 Document API.
 
 Supports uploading, listing, deleting and re-indexing
-knowledge-base documents.
+knowledge-base documents within an authenticated workspace.
 """
 
 from pathlib import Path
@@ -19,6 +19,10 @@ from app.api.schemas import (
     DocumentListResponse,
     DocumentUploadResponse,
 )
+from app.auth.dependencies import (
+    WorkspaceContext,
+    get_current_workspace,
+)
 from app.documents.services.validation import DocumentValidationError
 from app.documents.services.persistence import (
     create_document_record,
@@ -33,7 +37,6 @@ from app.documents.storage.local import LocalDocumentStorage
 router = APIRouter(prefix="/documents", tags=["Documents"])
 
 UPLOAD_DIRECTORY = Path("data/uploads")
-DEMO_WORKSPACE_SLUG = "supportflow-demo"
 
 
 @router.post(
@@ -43,9 +46,12 @@ DEMO_WORKSPACE_SLUG = "supportflow-demo"
 )
 async def upload_document(
     file: UploadFile = File(...),
+    workspace_context: WorkspaceContext = Depends(get_current_workspace),
     services: ApplicationServices = Depends(get_services),
 ) -> DocumentUploadResponse:
     """Upload, persist and index a knowledge-base document."""
+
+    workspace_id = workspace_context.workspace.id
 
     if not file.filename:
         raise HTTPException(
@@ -98,13 +104,13 @@ async def upload_document(
 
         stored_path = storage.save(
             source_path=temporary_path,
-            workspace_id=await _get_demo_workspace_id(),
+            workspace_id=workspace_id,
             file_format=suffix,
         )
 
         try:
             document_record = await create_document_record(
-                workspace_slug=DEMO_WORKSPACE_SLUG,
+                workspace_id=workspace_id,
                 original_filename=source_name,
                 storage_path=stored_path,
                 file_format=ingested_document.source_format,
@@ -118,11 +124,13 @@ async def upload_document(
 
         try:
             indexing_result = await services.document_indexing.index_document(
-                ingested_document
+                ingested_document,
+                workspace_id=workspace_id,
             )
 
             await update_document_indexing_status(
                 document_record.id,
+                workspace_id=workspace_id,
                 status="indexed",
                 indexed_chunk_count=indexing_result.indexed_chunk_count,
             )
@@ -130,6 +138,7 @@ async def upload_document(
         except Exception as exc:
             await update_document_indexing_status(
                 document_record.id,
+                workspace_id=workspace_id,
                 status="failed",
                 error=str(exc)[:2000],
             )
@@ -170,19 +179,14 @@ async def upload_document(
     "",
     response_model=DocumentListResponse,
 )
-async def get_documents() -> DocumentListResponse:
-    """List documents in the current demo workspace."""
+async def get_documents(
+    workspace_context: WorkspaceContext = Depends(get_current_workspace),
+) -> DocumentListResponse:
+    """List documents in the authenticated workspace."""
 
-    try:
-        documents, total = await list_documents(
-            workspace_slug=DEMO_WORKSPACE_SLUG,
-        )
-
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
+    documents, total = await list_documents(
+        workspace_id=workspace_context.workspace.id,
+    )
 
     return DocumentListResponse(
         documents=[
@@ -210,21 +214,17 @@ async def get_documents() -> DocumentListResponse:
 )
 async def delete_document(
     document_id: UUID,
+    workspace_context: WorkspaceContext = Depends(get_current_workspace),
     services: ApplicationServices = Depends(get_services),
 ) -> DocumentDeleteResponse:
     """Delete a document from ChromaDB, disk and PostgreSQL."""
 
-    try:
-        document = await get_document_record(
-            document_id=document_id,
-            workspace_slug=DEMO_WORKSPACE_SLUG,
-        )
+    workspace_id = workspace_context.workspace.id
 
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
+    document = await get_document_record(
+        document_id=document_id,
+        workspace_id=workspace_id,
+    )
 
     if document is None:
         raise HTTPException(
@@ -244,7 +244,8 @@ async def delete_document(
     try:
         deleted_chunk_count = (
             await services.document_indexing.delete_document(
-                document.fingerprint
+                document.fingerprint,
+                workspace_id=workspace_id,
             )
         )
 
@@ -252,7 +253,7 @@ async def delete_document(
 
         await delete_document_record(
             document_id=document_id,
-            workspace_slug=DEMO_WORKSPACE_SLUG,
+            workspace_id=workspace_id,
         )
 
     except Exception as exc:
@@ -275,6 +276,7 @@ async def delete_document(
 )
 async def reindex_document(
     document_id: UUID,
+    workspace_context: WorkspaceContext = Depends(get_current_workspace),
     services: ApplicationServices = Depends(get_services),
 ) -> DocumentUploadResponse:
     """
@@ -284,17 +286,12 @@ async def reindex_document(
     No new upload is required.
     """
 
-    try:
-        document = await get_document_record(
-            document_id=document_id,
-            workspace_slug=DEMO_WORKSPACE_SLUG,
-        )
+    workspace_id = workspace_context.workspace.id
 
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
+    document = await get_document_record(
+        document_id=document_id,
+        workspace_id=workspace_id,
+    )
 
     if document is None:
         raise HTTPException(
@@ -317,20 +314,18 @@ async def reindex_document(
             detail="Original document file is missing from storage.",
         )
 
-    # Mark the document as pending while indexing is in progress.
     await update_document_indexing_status(
         document_id,
+        workspace_id=workspace_id,
         status="pending",
     )
 
     try:
-        # Reuse the original file and its original filename.
         ingested_document = services.document_ingestion.ingest(
             stored_file,
             source_name=document.original_filename,
         )
 
-        # Ensure the original document has not unexpectedly changed.
         if (
             ingested_document.document_fingerprint
             != document.fingerprint
@@ -341,11 +336,13 @@ async def reindex_document(
             )
 
         indexing_result = await services.document_indexing.index_document(
-            ingested_document
+            ingested_document,
+            workspace_id=workspace_id,
         )
 
         await update_document_indexing_status(
             document_id,
+            workspace_id=workspace_id,
             status="indexed",
             indexed_chunk_count=indexing_result.indexed_chunk_count,
         )
@@ -361,6 +358,7 @@ async def reindex_document(
     except Exception as exc:
         await update_document_indexing_status(
             document_id,
+            workspace_id=workspace_id,
             status="failed",
             error=str(exc)[:2000],
         )
@@ -375,27 +373,3 @@ async def reindex_document(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Document re-indexing failed. Check its indexing status.",
         ) from exc
-
-
-async def _get_demo_workspace_id():
-    """Retrieve the workspace UUID used by the current demo environment."""
-
-    from sqlalchemy import select
-
-    from app.db.models import Workspace
-    from app.db.session import AsyncSessionFactory
-
-    async with AsyncSessionFactory() as session:
-        result = await session.execute(
-            select(Workspace.id).where(
-                Workspace.slug == DEMO_WORKSPACE_SLUG
-            )
-        )
-        workspace_id = result.scalar_one_or_none()
-
-        if workspace_id is None:
-            raise ValueError(
-                f"Demo workspace not found: {DEMO_WORKSPACE_SLUG}"
-            )
-
-        return workspace_id

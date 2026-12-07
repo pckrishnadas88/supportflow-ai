@@ -3,6 +3,7 @@
 Document persistence service.
 
 Manages document metadata and indexing status in PostgreSQL.
+All operations are scoped to an authenticated workspace.
 """
 
 from datetime import datetime, timezone
@@ -10,13 +11,13 @@ from uuid import UUID
 
 from sqlalchemy import func, select
 
-from app.db.models import Document, Workspace
+from app.db.models import Document
 from app.db.session import AsyncSessionFactory
 
 
 async def create_document_record(
     *,
-    workspace_slug: str,
+    workspace_id: UUID,
     original_filename: str,
     storage_path: str,
     file_format: str,
@@ -24,21 +25,11 @@ async def create_document_record(
     file_size_bytes: int,
     fingerprint: str,
 ) -> Document:
-    """Create a pending document record in PostgreSQL."""
+    """Create a pending document record in a workspace."""
 
     async with AsyncSessionFactory() as session:
-        result = await session.execute(
-            select(Workspace).where(Workspace.slug == workspace_slug)
-        )
-        workspace = result.scalar_one_or_none()
-
-        if workspace is None:
-            raise ValueError(
-                f"Workspace not found: {workspace_slug}"
-            )
-
         document = Document(
-            workspace_id=workspace.id,
+            workspace_id=workspace_id,
             original_filename=original_filename,
             storage_path=storage_path,
             file_format=file_format,
@@ -57,23 +48,11 @@ async def create_document_record(
 
 async def list_documents(
     *,
-    workspace_slug: str,
+    workspace_id: UUID,
 ) -> tuple[list[Document], int]:
     """Return documents belonging to a workspace, newest first."""
 
     async with AsyncSessionFactory() as session:
-        workspace_result = await session.execute(
-            select(Workspace.id).where(
-                Workspace.slug == workspace_slug
-            )
-        )
-        workspace_id = workspace_result.scalar_one_or_none()
-
-        if workspace_id is None:
-            raise ValueError(
-                f"Workspace not found: {workspace_slug}"
-            )
-
         documents_result = await session.execute(
             select(Document)
             .where(Document.workspace_id == workspace_id)
@@ -95,23 +74,11 @@ async def list_documents(
 async def get_document_record(
     *,
     document_id: UUID,
-    workspace_slug: str,
+    workspace_id: UUID,
 ) -> Document | None:
-    """Retrieve one document belonging to the specified workspace."""
+    """Retrieve a document belonging to the specified workspace."""
 
     async with AsyncSessionFactory() as session:
-        workspace_result = await session.execute(
-            select(Workspace.id).where(
-                Workspace.slug == workspace_slug
-            )
-        )
-        workspace_id = workspace_result.scalar_one_or_none()
-
-        if workspace_id is None:
-            raise ValueError(
-                f"Workspace not found: {workspace_slug}"
-            )
-
         result = await session.execute(
             select(Document).where(
                 Document.id == document_id,
@@ -125,34 +92,23 @@ async def get_document_record(
 async def delete_document_record(
     *,
     document_id: UUID,
-    workspace_slug: str,
+    workspace_id: UUID,
 ) -> None:
-    """Delete a document metadata record from PostgreSQL."""
+    """Delete a document metadata record from a workspace."""
 
     async with AsyncSessionFactory() as session:
-        workspace_result = await session.execute(
-            select(Workspace.id).where(
-                Workspace.slug == workspace_slug
-            )
-        )
-        workspace_id = workspace_result.scalar_one_or_none()
-
-        if workspace_id is None:
-            raise ValueError(
-                f"Workspace not found: {workspace_slug}"
-            )
-
         result = await session.execute(
             select(Document).where(
                 Document.id == document_id,
                 Document.workspace_id == workspace_id,
             )
         )
+
         document = result.scalar_one_or_none()
 
         if document is None:
             raise ValueError(
-                f"Document not found: {document_id}"
+                f"Document not found in workspace: {document_id}"
             )
 
         await session.delete(document)
@@ -162,23 +118,30 @@ async def delete_document_record(
 async def update_document_indexing_status(
     document_id: UUID,
     *,
+    workspace_id: UUID,
     status: str,
     indexed_chunk_count: int = 0,
     error: str | None = None,
 ) -> None:
-    """Update the indexing result for a document."""
+    """Update indexing status only within the specified workspace."""
 
     if status not in {"pending", "indexed", "failed"}:
         raise ValueError(f"Invalid indexing status: {status}")
 
     async with AsyncSessionFactory() as session:
         result = await session.execute(
-            select(Document).where(Document.id == document_id)
+            select(Document).where(
+                Document.id == document_id,
+                Document.workspace_id == workspace_id,
+            )
         )
+
         document = result.scalar_one_or_none()
 
         if document is None:
-            raise ValueError(f"Document not found: {document_id}")
+            raise ValueError(
+                f"Document not found in workspace: {document_id}"
+            )
 
         document.indexing_status = status
         document.indexed_chunk_count = indexed_chunk_count

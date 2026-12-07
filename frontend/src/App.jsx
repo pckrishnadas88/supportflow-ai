@@ -1,8 +1,14 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import "./App.css";
-
-const API_BASE_URL = "http://localhost:8000";
+import AuthScreen from "./AuthScreen";
+import {
+  apiFetch,
+  getAuth,
+  saveAuth,
+  clearAuth,
+  updateActiveWorkspace,
+} from "./api";
 
 function formatFileSize(bytes) {
   if (bytes < 1024) return `${bytes} B`;
@@ -24,13 +30,24 @@ async function readResponse(response) {
   const result = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(result.detail || "The request failed.");
+    const detail = result.detail;
+
+    if (Array.isArray(detail)) {
+      throw new Error(
+        detail.map((item) => item.msg || "Invalid input").join(" ")
+      );
+    }
+
+    throw new Error(
+      typeof detail === "string" ? detail : "The request failed."
+    );
   }
 
   return result;
 }
 
 function App() {
+  const [auth, setAuth] = useState(() => getAuth());
   const [activePage, setActivePage] = useState("assistant");
 
   const [question, setQuestion] = useState("");
@@ -51,16 +68,99 @@ function App() {
 
   const fileInputRef = useRef(null);
 
+  const activeWorkspace = auth?.workspaces?.find(
+    (workspace) => workspace.id === auth.activeWorkspaceId
+  );
+
+  function handleAuthenticated(response) {
+    try {
+      const savedAuth = saveAuth(response);
+
+      setAuth(savedAuth);
+      setActivePage("assistant");
+      setQuestion("");
+      setMessages([]);
+      setDocuments([]);
+      setChatError("");
+      setDocumentsError("");
+      setDocumentMessage("");
+    } catch (error) {
+      clearAuth();
+      setAuth(null);
+      setChatError(error.message);
+    }
+  }
+
+  function handleLogout() {
+    clearAuth();
+    setAuth(null);
+    setActivePage("assistant");
+    setQuestion("");
+    setMessages([]);
+    setDocuments([]);
+    setChatError("");
+    setDocumentsError("");
+    setDocumentMessage("");
+    setSelectedFile(null);
+    setUploadError("");
+    setUploadResult(null);
+  }
+
+  function handleWorkspaceChange(event) {
+    try {
+      const updatedAuth = updateActiveWorkspace(event.target.value);
+
+      if (!updatedAuth) return;
+
+      setAuth(updatedAuth);
+      setMessages([]);
+      setDocuments([]);
+      setQuestion("");
+      setChatError("");
+      setDocumentsError("");
+      setDocumentMessage("");
+      setSelectedFile(null);
+      setUploadError("");
+      setUploadResult(null);
+
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    } catch (error) {
+      setDocumentsError(error.message);
+    }
+  }
+
+  useEffect(() => {
+    function handleUnauthorized() {
+      setAuth(null);
+      setMessages([]);
+      setDocuments([]);
+      setQuestion("");
+      setChatError("Your session has expired. Please sign in again.");
+    }
+
+    window.addEventListener(
+      "supportflow:unauthorized",
+      handleUnauthorized
+    );
+
+    return () => {
+      window.removeEventListener(
+        "supportflow:unauthorized",
+        handleUnauthorized
+      );
+    };
+  }, []);
+
   const refreshDocuments = useCallback(async () => {
     setDocumentsLoading(true);
     setDocumentsError("");
 
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/v1/documents`
-      );
-
+      const response = await apiFetch("/api/v1/documents");
       const result = await readResponse(response);
+
       setDocuments(result.documents || []);
     } catch (error) {
       setDocumentsError(error.message || "Unable to load documents.");
@@ -70,10 +170,10 @@ function App() {
   }, []);
 
   useEffect(() => {
-    if (activePage === "knowledge") {
+    if (auth && activePage === "knowledge") {
       refreshDocuments();
     }
-  }, [activePage, refreshDocuments]);
+  }, [auth?.activeWorkspaceId, activePage, refreshDocuments]);
 
   async function handleChatSubmit(event) {
     event.preventDefault();
@@ -92,7 +192,7 @@ function App() {
     setChatError("");
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/v1/chat`, {
+      const response = await apiFetch("/api/v1/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ question: submittedQuestion }),
@@ -162,13 +262,10 @@ function App() {
     formData.append("file", selectedFile);
 
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/v1/documents`,
-        {
-          method: "POST",
-          body: formData,
-        }
-      );
+      const response = await apiFetch("/api/v1/documents", {
+        method: "POST",
+        body: formData,
+      });
 
       const result = await readResponse(response);
 
@@ -199,8 +296,8 @@ function App() {
     setDocumentsError("");
 
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/v1/documents/${document.id}`,
+      const response = await apiFetch(
+        `/api/v1/documents/${document.id}`,
         { method: "DELETE" }
       );
 
@@ -226,8 +323,8 @@ function App() {
     setDocumentsError("");
 
     try {
-      const response = await fetch(
-        `${API_BASE_URL}/api/v1/documents/${document.id}/reindex`,
+      const response = await apiFetch(
+        `/api/v1/documents/${document.id}/reindex`,
         { method: "POST" }
       );
 
@@ -252,6 +349,14 @@ function App() {
     setDocumentsError("");
   }
 
+  if (!auth) {
+    return <AuthScreen onAuthenticated={handleAuthenticated} />;
+  }
+
+  if (!activeWorkspace) {
+    return <AuthScreen onAuthenticated={handleAuthenticated} />;
+  }
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -264,6 +369,19 @@ function App() {
         </div>
 
         <div className="workspace-label">WORKSPACE</div>
+
+        <select
+          className="workspace-selector"
+          value={auth.activeWorkspaceId}
+          onChange={handleWorkspaceChange}
+          aria-label="Select workspace"
+        >
+          {auth.workspaces.map((workspace) => (
+            <option key={workspace.id} value={workspace.id}>
+              {workspace.name}
+            </option>
+          ))}
+        </select>
 
         <nav className="sidebar-nav">
           <button
@@ -298,12 +416,24 @@ function App() {
           </div>
 
           <div className="profile">
-            <div className="profile-avatar">SF</div>
-            <div>
-              <strong>Support Workspace</strong>
-              <span>Administrator</span>
+            <div className="profile-avatar">
+              {(auth.user.email || "U").charAt(0).toUpperCase()}
             </div>
-            <span className="profile-menu">···</span>
+
+            <div className="profile-details">
+              <strong>{auth.user.email}</strong>
+              <span>{activeWorkspace.role || "Member"}</span>
+            </div>
+
+            <button
+              type="button"
+              className="profile-logout"
+              onClick={handleLogout}
+              title="Sign out"
+              aria-label="Sign out"
+            >
+              ↪
+            </button>
           </div>
         </div>
       </aside>
@@ -311,7 +441,7 @@ function App() {
       <main className="main-area">
         <header className="topbar">
           <div className="breadcrumb">
-            Workspace <span>/</span>
+            {activeWorkspace.name} <span>/</span>
             {activePage === "assistant" ? "Support Assistant" : "Knowledge Base"}
           </div>
 
@@ -320,7 +450,10 @@ function App() {
               <span className="online-dot" />
               Development
             </div>
-            <div className="topbar-avatar">SF</div>
+
+            <div className="topbar-avatar">
+              {(auth.user.email || "U").charAt(0).toUpperCase()}
+            </div>
           </div>
         </header>
 
@@ -352,6 +485,7 @@ function App() {
                       <h2>Conversation</h2>
                       <p>Ask questions using your business knowledge</p>
                     </div>
+
                     <span className="conversation-status">
                       {messages.length > 0 ? "ACTIVE SESSION" : "NEW SESSION"}
                     </span>
@@ -416,26 +550,28 @@ function App() {
                                   <div className="source-list">
                                     <strong>Sources</strong>
 
-                                    {message.sources.map((source, sourceIndex) => (
-                                      <div
-                                        className="source-item"
-                                        key={`${source.source_name}-${source.chunk_index}-${sourceIndex}`}
-                                      >
-                                        <span>
-                                          {source.source_name || "Document"}
-                                        </span>
-
-                                        {source.heading && (
-                                          <span>{source.heading}</span>
-                                        )}
-
-                                        {source.page_number != null && (
+                                    {message.sources.map(
+                                      (source, sourceIndex) => (
+                                        <div
+                                          className="source-item"
+                                          key={`${source.source_name}-${source.chunk_index}-${sourceIndex}`}
+                                        >
                                           <span>
-                                            Page: {source.page_number}
+                                            {source.source_name || "Document"}
                                           </span>
-                                        )}
-                                      </div>
-                                    ))}
+
+                                          {source.heading && (
+                                            <span>{source.heading}</span>
+                                          )}
+
+                                          {source.page_number != null && (
+                                            <span>
+                                              Page: {source.page_number}
+                                            </span>
+                                          )}
+                                        </div>
+                                      )
+                                    )}
                                   </div>
                                 )}
                             </div>
@@ -445,10 +581,12 @@ function App() {
                         {sending && (
                           <div className="message-row assistant">
                             <div className="message-avatar">AI</div>
+
                             <div className="message-content">
                               <div className="message-author">
                                 SupportFlow AI
                               </div>
+
                               <div className="message-text typing-indicator">
                                 Searching knowledge and generating an answer...
                               </div>
@@ -518,6 +656,7 @@ function App() {
                         Upload policies, FAQs and other support documents.
                       </p>
                     </div>
+
                     <span className="document-icon">↑</span>
                   </div>
 
@@ -532,12 +671,14 @@ function App() {
 
                     <div className="upload-selection">
                       <div className="upload-selection-icon">↑</div>
+
                       <div className="upload-selection-text">
                         <strong>
                           {selectedFile
                             ? selectedFile.name
                             : "Choose a document to upload"}
                         </strong>
+
                         <span>PDF or Markdown · Maximum 20 MB</span>
                       </div>
 
@@ -569,15 +710,16 @@ function App() {
 
                     {selectedFile && (
                       <div className="upload-submit-row">
-                        <span>
-                          {formatFileSize(selectedFile.size)}
-                        </span>
+                        <span>{formatFileSize(selectedFile.size)}</span>
+
                         <button
                           type="submit"
                           className="primary-button"
                           disabled={uploading}
                         >
-                          {uploading ? "Uploading and indexing..." : "Upload document"}
+                          {uploading
+                            ? "Uploading and indexing..."
+                            : "Upload document"}
                         </button>
                       </div>
                     )}
@@ -647,6 +789,7 @@ function App() {
                             <th>ACTIONS</th>
                           </tr>
                         </thead>
+
                         <tbody>
                           {documents.map((document) => {
                             const isBusy = documentActionId === document.id;
@@ -660,10 +803,12 @@ function App() {
                                         ? "PDF"
                                         : "MD"}
                                     </span>
+
                                     <div>
                                       <strong>
                                         {document.original_filename}
                                       </strong>
+
                                       <span>
                                         Added {formatDate(document.created_at)}
                                       </span>
@@ -671,7 +816,9 @@ function App() {
                                   </div>
                                 </td>
 
-                                <td>{formatFileSize(document.file_size_bytes)}</td>
+                                <td>
+                                  {formatFileSize(document.file_size_bytes)}
+                                </td>
 
                                 <td>
                                   <span
@@ -719,7 +866,9 @@ function App() {
                     </div>
                   )}
 
-                  {documents.some((document) => document.indexing_error) && (
+                  {documents.some(
+                    (document) => document.indexing_error
+                  ) && (
                     <div className="document-errors">
                       {documents
                         .filter((document) => document.indexing_error)

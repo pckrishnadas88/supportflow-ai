@@ -1,4 +1,7 @@
+
 """End-to-end retrieval-augmented generation pipeline."""
+
+from uuid import UUID
 
 from app.rag.schemas import AnswerSource, RAGAnswer
 from app.rag.services.context import ContextAssembler
@@ -7,9 +10,7 @@ from app.rag.services.retrieval import RetrievalService
 
 
 class RAGPipeline:
-    """
-    Coordinates retrieval, context assembly and answer generation.
-    """
+    """Coordinates workspace-scoped retrieval and answer generation."""
 
     def __init__(
         self,
@@ -24,15 +25,17 @@ class RAGPipeline:
     async def answer(
         self,
         question: str,
+        workspace_id: UUID,
         limit: int = 5,
     ) -> RAGAnswer:
-        """Generate an answer with references to retrieved sources."""
+        """Generate an answer using only the workspace's documents."""
 
         if not question.strip():
             raise ValueError("Question must not be empty")
 
         retrieved_chunks = await self.retrieval_service.retrieve(
             query=question,
+            workspace_id=workspace_id,
             limit=limit,
         )
 

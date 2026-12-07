@@ -1,4 +1,5 @@
 import pytest
+from uuid import UUID
 
 from app.ai.embeddings.ollama import OllamaEmbeddingProvider
 from app.documents.schemas import (
@@ -9,6 +10,9 @@ from app.documents.schemas import (
 )
 from app.rag.services.indexing import DocumentIndexingService
 from app.vectorstores.chroma import ChromaVectorStore
+
+
+WORKSPACE_ID = UUID("11111111-1111-4111-8111-111111111111")
 
 
 def create_sample_document():
@@ -78,34 +82,33 @@ async def test_real_ollama_to_chromadb_pipeline(tmp_path):
 
     document = create_sample_document()
 
-    # Step 1: Generate real embeddings and store them in ChromaDB.
-    indexing_result = await indexing_service.index_document(document)
+    # Step 1: Generate real embeddings and store the document.
+    indexing_result = await indexing_service.index_document(
+        document,
+        workspace_id=WORKSPACE_ID,
+    )
 
     assert indexing_result.indexed_chunk_count == 2
 
     # Step 2: Convert the user's question into a real embedding.
     query = "How many days do customers have to request a refund?"
-
     query_embedding = await embedding_provider.embed_query(query)
 
     assert len(query_embedding) == 768
 
-    # Step 3: Retrieve the most relevant document chunks.
+    # Step 3: Retrieve chunks from this workspace only.
     results = await vector_store.search(
         query_embedding=query_embedding,
+        workspace_id=WORKSPACE_ID,
         limit=2,
     )
 
     assert len(results) > 0
 
-    # Step 4: Verify that the relevant policy information was retrieved.
+    # Step 4: Verify the relevant policy information was retrieved.
     retrieved_texts = [item.chunk.text for item in results]
 
-    assert any(
-        "seven days" in text
-        for text in retrieved_texts
-    )
-
+    assert any("seven days" in text for text in retrieved_texts)
     assert all(item.distance >= 0 for item in results)
 
     print("\nIntegration pipeline successful")

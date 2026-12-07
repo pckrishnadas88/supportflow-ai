@@ -1,4 +1,3 @@
-
 """
 Tests for the document upload API.
 
@@ -14,6 +13,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.api.dependencies import get_services
+from app.auth.dependencies import get_current_workspace
 from app.api.routes import documents
 from app.documents.schemas import (
     DocumentFormat,
@@ -30,7 +30,7 @@ TEST_DOCUMENT_FINGERPRINT = (
 
 
 class FakeDocumentIngestionService:
-    """Simulates document ingestion without processing real documents."""
+    """Simulates ingestion without processing real documents."""
 
     def __init__(self):
         self.validator = SimpleNamespace(
@@ -62,10 +62,12 @@ class FakeDocumentIngestionService:
 class FakeDocumentIndexingService:
     """Simulates successful document indexing."""
 
-    async def index_document(self, document):
-        return SimpleNamespace(
-            indexed_chunk_count=2
-        )
+    def __init__(self):
+        self.received_workspace_id = None
+
+    async def index_document(self, document, workspace_id):
+        self.received_workspace_id = workspace_id
+        return SimpleNamespace(indexed_chunk_count=2)
 
 
 class FakeDocumentStorage:
@@ -86,6 +88,20 @@ class FakeDocumentStorage:
 
 
 @pytest.fixture
+def workspace_context():
+    """Provide a fake authenticated workspace membership."""
+
+    workspace_id = uuid4()
+
+    context = SimpleNamespace(
+        workspace=SimpleNamespace(id=workspace_id),
+        membership=SimpleNamespace(role="owner"),
+    )
+
+    return context
+
+
+@pytest.fixture
 def services():
     """Create fake application services for API tests."""
 
@@ -96,10 +112,13 @@ def services():
 
 
 @pytest.fixture
-def client(services):
-    """Create a test client with mocked application services."""
+def client(services, workspace_context):
+    """Create a test client with mocked dependencies."""
 
     app.dependency_overrides[get_services] = lambda: services
+    app.dependency_overrides[get_current_workspace] = (
+        lambda: workspace_context
+    )
 
     with TestClient(app) as test_client:
         yield test_client
@@ -109,11 +128,7 @@ def client(services):
 
 @pytest.fixture
 def mock_document_persistence(monkeypatch, tmp_path):
-    """
-    Mock workspace lookup and PostgreSQL persistence.
-
-    Each test receives an independent fake document record.
-    """
+    """Mock PostgreSQL persistence and permanent file storage."""
 
     workspace_id = uuid4()
     document_id = uuid4()
@@ -121,29 +136,45 @@ def mock_document_persistence(monkeypatch, tmp_path):
     created_records = []
     updated_statuses = []
 
-    async def fake_get_demo_workspace_id():
-        return workspace_id
-
     async def fake_create_document_record(**kwargs):
         created_records.append(kwargs)
         return SimpleNamespace(id=document_id)
 
     async def fake_update_document_indexing_status(
-        document_id_arg,
+        *args,
         **kwargs,
     ):
+        # Support positional or keyword invocation while recording
+        # the complete workspace-scoped status update.
+        document_id_arg = kwargs.get(
+            "document_id",
+            args[0] if len(args) > 0 else None,
+        )
+        workspace_id_arg = kwargs.get(
+            "workspace_id",
+            args[1] if len(args) > 1 else None,
+        )
+        status_arg = kwargs.get(
+            "status",
+            args[2] if len(args) > 2 else None,
+        )
+
         updated_statuses.append(
             {
                 "document_id": document_id_arg,
-                **kwargs,
+                "workspace_id": workspace_id_arg,
+                "status": status_arg,
+                **{
+                    key: value
+                    for key, value in kwargs.items()
+                    if key not in {
+                        "document_id",
+                        "workspace_id",
+                        "status",
+                    }
+                },
             }
         )
-
-    monkeypatch.setattr(
-        documents,
-        "_get_demo_workspace_id",
-        fake_get_demo_workspace_id,
-    )
 
     monkeypatch.setattr(
         documents,
@@ -185,6 +216,7 @@ def mock_document_persistence(monkeypatch, tmp_path):
 def test_upload_markdown_document_success(
     client,
     services,
+    workspace_context,
     tmp_path,
     monkeypatch,
     mock_document_persistence,
@@ -229,9 +261,16 @@ def test_upload_markdown_document_success(
         services.document_ingestion.received_file_content
     )
 
+    expected_workspace_id = workspace_context.workspace.id
+
     assert (
         mock_document_persistence.storage.saved_workspace_id
-        == mock_document_persistence.workspace_id
+        == expected_workspace_id
+    )
+
+    assert (
+        services.document_indexing.received_workspace_id
+        == expected_workspace_id
     )
 
     assert (
@@ -243,6 +282,7 @@ def test_upload_markdown_document_success(
 
     record = mock_document_persistence.created_records[0]
 
+    assert record["workspace_id"] == expected_workspace_id
     assert record["original_filename"] == "refund-policy.md"
     assert record["file_size_bytes"] == 59
 
@@ -258,6 +298,7 @@ def test_upload_markdown_document_success(
     assert indexing_status["document_id"] == (
         mock_document_persistence.document_id
     )
+    assert indexing_status["workspace_id"] == expected_workspace_id
     assert indexing_status["status"] == "indexed"
     assert indexing_status["indexed_chunk_count"] == 2
 

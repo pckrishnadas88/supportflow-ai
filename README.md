@@ -37,6 +37,12 @@ The platform is being developed incrementally: starting with document-based ques
 - Context assembly for answer generation.
 - RAG-based question answering.
 - Retrieved source references in API responses.
+- User registration and login.
+- Argon2 password hashing.
+- JWT-based access authentication.
+- Workspace membership and role management.
+- Workspace-scoped document and chat API authorization.
+- Workspace-level vector search isolation.
 - Pytest-based automated test suite.
 
 ### Frontend
@@ -51,6 +57,8 @@ The platform is being developed incrementally: starting with document-based ques
 - AI-generated answers with retrieved source references.
 - Source filenames, headings and page references displayed in conversations.
 
+Frontend authentication and workspace integration are currently being implemented.
+
 ### AI and Retrieval
 
 - Provider-independent embedding interface.
@@ -60,6 +68,39 @@ The platform is being developed incrementally: starting with document-based ques
 - Document-based retrieval-augmented generation.
 - Answers grounded in retrieved document context.
 - Fallback response when sufficient information is unavailable.
+
+## Authentication and Workspace Isolation
+
+SupportFlow AI uses JWT-based authentication and workspace membership to protect application data.
+
+### Authentication
+
+- User registration creates a user account and an initial workspace.
+- Passwords are hashed using Argon2.
+- Login returns a signed JWT access token.
+- Protected APIs validate the bearer token.
+- Access tokens currently have a configurable expiration time.
+
+### Workspace Access
+
+Users can belong to multiple workspaces.
+
+Supported membership roles:
+
+| Role | Purpose |
+|---|---|
+| owner | Workspace ownership |
+| admin | Workspace administration |
+| member | Regular workspace membership |
+
+Protected document and chat endpoints require:
+
+- A valid JWT in the `Authorization` header.
+- An accessible workspace ID in the `X-Workspace-ID` header.
+
+The backend verifies workspace membership before allowing access.
+
+Document persistence, indexing and retrieval are scoped to the authenticated workspace. ChromaDB searches and deletions apply workspace filters to prevent cross-workspace document access.
 
 ## Technology Stack
 
@@ -71,6 +112,8 @@ The platform is being developed incrementally: starting with document-based ques
 | Vector Store | ChromaDB |
 | Embeddings | Ollama, nomic-embed-text |
 | Language Model | Ollama, qwen3:4b-instruct |
+| Authentication | JWT, PyJWT |
+| Password Hashing | Argon2, pwdlib |
 | Validation | Pydantic |
 | Testing | Pytest |
 | Dependency Management | uv |
@@ -81,40 +124,96 @@ PostgreSQL infrastructure is configured for the upcoming business-data implement
 ## Architecture
 
 ```text
-                 React Frontend
-                       |
-                 FastAPI Backend
-                       |
-             +---------+---------+
-             |                   |
-        Knowledge Base        Chat API
-             |                   |
-       Document API          RAG Pipeline
-             |                   |
-       Ingestion Service     Embeddings
-             |                   |
-       Document Loaders      ChromaDB
-             |                   |
-       Normalization         Retrieval
-             |                   |
-       Chunking              Context Assembly
-             |                   |
-       PostgreSQL            LLM Generation
-       (metadata)                 |
-             |               Support Answer
-       Document Storage           |
-       (original files)     Retrieved Sources
+                    React Frontend
+                          |
+                   Authentication
+                          |
+                    FastAPI Backend
+                          |
+                 JWT Authentication
+                          |
+                Workspace Authorization
+                          |
+             +------------+------------+
+             |                         |
+        Knowledge Base               Chat API
+             |                         |
+       Document API                 RAG Pipeline
+             |                         |
+       Ingestion Service            Embeddings
+             |                         |
+       Document Loaders             ChromaDB
+             |                         |
+       Normalization                Retrieval
+             |                         |
+       Chunking                     Context Assembly
+             |                         |
+       PostgreSQL                   LLM Generation
+       (metadata)                        |
+             |                      Support Answer
+       Document Storage                  |
+       (original files)             Retrieved Sources
 ```
 
 The AI provider interfaces are designed to separate model integrations from application logic. Ollama is currently used for development, while additional providers can be integrated later.
 
 ## API Endpoints
 
+API routes are versioned under `/api/v1`.
+
 ### Health Check
 
 ```http
 GET /health
 ```
+
+### Authentication
+
+Registration:
+
+```http
+POST /api/v1/auth/register
+Content-Type: application/json
+```
+
+Example request:
+
+```json
+{
+  "email": "user@example.com",
+  "password": "your-password",
+  "workspace_name": "Acme Support"
+}
+```
+
+Login:
+
+```http
+POST /api/v1/auth/login
+Content-Type: application/json
+```
+
+Example request:
+
+```json
+{
+  "email": "user@example.com",
+  "password": "your-password"
+}
+```
+
+Both successful operations return an access token, user information and accessible workspace memberships.
+
+### Protected API Headers
+
+Document and chat endpoints require:
+
+```http
+Authorization: Bearer <access-token>
+X-Workspace-ID: <workspace-uuid>
+```
+
+The workspace ID must belong to the authenticated user.
 
 ### Upload a Document
 
@@ -137,7 +236,7 @@ Maximum upload size: 20 MB.
 GET /api/v1/documents
 ```
 
-Returns the documents stored in the current demo workspace, including indexing status and metadata.
+Returns documents belonging to the selected workspace, including indexing status and metadata.
 
 ### Delete a Document
 
@@ -270,15 +369,47 @@ http://localhost:11434
 
 ### 4. Backend Setup
 
+From the project root, enter the backend directory:
+
 ```bash
 cd backend
+```
 
+Install Python dependencies:
+
+```bash
 uv sync
 ```
 
 Configure the required environment variables using the project's environment configuration.
 
-Start the backend:
+Authentication requires a JWT secret key. Generate a secure secret:
+
+```bash
+openssl rand -hex 32
+```
+
+Set the generated value in the backend environment configuration. Do not commit `.env` files or expose authentication secrets.
+
+Start PostgreSQL using Docker Compose:
+
+```bash
+docker compose up -d
+```
+
+Verify that the database container is running:
+
+```bash
+docker compose ps
+```
+
+Apply database migrations:
+
+```bash
+uv run alembic upgrade head
+```
+
+Start the FastAPI backend:
 
 ```bash
 uv run uvicorn app.main:app --reload
@@ -296,18 +427,29 @@ Interactive API documentation:
 http://localhost:8000/docs
 ```
 
-### 5. Database Setup
+To stop PostgreSQL when finished, run from the backend directory:
 
-PostgreSQL runs through Docker Compose.
+```bash
+docker compose down
+```
 
-Use the Compose configuration in the `backend/` directory and ensure the database is running and migrations have been applied before using the document persistence APIs.
+### 5. Frontend Setup
 
-### 6. Frontend Setup
+From the project root:
 
 ```bash
 cd frontend
+```
 
+Install dependencies:
+
+```bash
 npm install
+```
+
+Start the development server:
+
+```bash
 npm run dev
 ```
 
@@ -317,7 +459,7 @@ Frontend development server:
 http://localhost:5173
 ```
 
-### 7. Running Tests
+### 6. Running Tests
 
 From the backend directory:
 
@@ -337,31 +479,38 @@ uv run pytest
 | Persistent document management | Implemented |
 | React Support Assistant | Implemented |
 | React Knowledge Base | Implemented |
+| User authentication backend | Implemented |
+| Workspace membership and authorization | Implemented |
+| Workspace-scoped document and retrieval operations | Implemented |
+| Frontend authentication integration | In progress |
+| Conversation persistence | Planned |
 | Business data models and services | Planned |
 | Customer booking and payment workflows | Planned |
-| Conversation persistence | Planned |
 | AI tool calling | Planned |
 | Advanced retrieval and evaluation | Planned |
 | Production hardening | Planned |
 
-**Overall project progress: approximately 60%.**
+**Overall project progress: approximately 70%.**
 
 Progress represents the current implementation roadmap, not production readiness.
 
 ## Roadmap
 
 ### Phase 1 – Foundation
+
 - Backend project structure.
 - Configuration and dependency management.
 - Initial API and development infrastructure.
 
 ### Phase 2 – Document Processing
+
 - PDF and Markdown loaders.
 - Content normalization.
 - Chunking and metadata.
 - Document ingestion and indexing.
 
 ### Phase 3 – RAG Engine
+
 - Embedding provider abstraction.
 - Vector storage.
 - Semantic retrieval.
@@ -369,38 +518,52 @@ Progress represents the current implementation roadmap, not production readiness
 - Grounded answer generation.
 
 ### Phase 4 – Application Interface
+
 - React dashboard.
 - Document upload and management.
 - AI-powered support chat.
 - Retrieved source references.
 
-### Phase 5 – Business Backend
+### Phase 5 – Authentication and Multi-Workspace Support
+
+- User registration and login.
+- Password hashing and JWT authentication.
+- Workspace membership and roles.
+- Workspace-scoped API authorization.
+- Frontend authentication and workspace integration.
+
+### Phase 6 – Business Backend
+
 - Customer data models.
 - Booking data models.
 - Payment data models.
 - Business service layer.
 - Synthetic business dataset.
 
-### Phase 6 – Conversations and AI Tools
+### Phase 7 – Conversations and AI Tools
+
 - Conversation persistence.
 - Multi-turn conversation support.
 - Customer-specific context.
 - Controlled backend tool calling.
 - Booking and payment information retrieval.
 
-### Phase 7 – Advanced AI Capabilities
+### Phase 8 – Advanced AI Capabilities
+
 - Retrieval improvements.
 - Better context management.
 - Additional provider integrations.
 - AI response evaluation.
 
-### Phase 8 – Production Engineering
-- Authentication and authorization.
-- Customer data isolation.
+### Phase 9 – Production Engineering
+
 - API reliability and error handling.
 - Observability and performance improvements.
+- Security hardening.
+- End-to-end authorization testing.
 
-### Phase 9 – Evaluation and Delivery
+### Phase 10 – Evaluation and Delivery
+
 - End-to-end testing.
 - Documentation.
 - Demonstration workflows.
@@ -419,9 +582,11 @@ Progress represents the current implementation roadmap, not production readiness
 
 - The current chat API processes individual questions without persistent conversation history.
 - Business-aware booking and payment workflows are not implemented yet.
-- Authentication and customer-specific authorization are not implemented yet.
+- Frontend authentication integration is still being completed and verified.
+- Conversation history and multi-turn context are not persisted.
 - Retrieval relevance thresholds and advanced evaluation are still planned.
 - Ollama is the current development model provider; additional provider integrations are future work.
+- Production deployment, refresh tokens and broader security hardening are not yet implemented.
 
 ## License
 
